@@ -55,7 +55,7 @@ No test framework, linter or page bundler. CI (`.github/workflows/`): `exe.yml` 
 - Finish work with the `wrap-up` skill: tests, FIDELITY.md/SPEC.md, a CLAUDE.md check, commit, push.
 - For an independent check of a gameplay, sound, screen or network change, use the `fidelity-reviewer` subagent.
 - The user works on `main` and pushes directly; no pull request unless asked; never force-push.
-- Parity checks run the original in an emulator outside the repository, with a per-frame memory watch, and replay the same presses into `sim.js`. The memory map is in SPEC.md; the results are in FIDELITY.md ("Parity check"). In the emulator, presses took effect 2 frames after they were sent.
+- Parity checks: `tools/parity/` (see its README) builds the emulator, runs the original from the user's disc with a per-frame memory watch, and replays the same presses into `sim.js`. Its work folder (logs, RAM snapshots) stays outside the repository. The memory map is in SPEC.md; the results are in FIDELITY.md ("Parity check"). Presses take effect 2 frames after they are sent.
 - `.claude/skills/` also holds a general game-modding toolkit copied from three open-source projects (see `.claude/vendor/README.md`). It is not this project's code. Its command-line tools are fetched by `.claude/hooks/modding-tools.sh`, which is deliberately not registered as a hook: run it by hand when needed.
 
 ## Keeping this file current

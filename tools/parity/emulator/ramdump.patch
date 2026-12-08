@@ -1,0 +1,38 @@
+diff --git a/Source/Core/Core/MemoryWatcher.cpp b/Source/Core/Core/MemoryWatcher.cpp
+index 0a89450..3a1d8ca 100644
+--- a/Source/Core/Core/MemoryWatcher.cpp
++++ b/Source/Core/Core/MemoryWatcher.cpp
+@@ -11,6 +11,11 @@
+ 
+ #include "Common/FileUtil.h"
+ #include "Core/PowerPC/MMU.h"
++#include "Core/Core.h"
++#include "Core/HW/Memmap.h"
++#include "Core/System.h"
++#include <cstdio>
++#include <cstdlib>
+ 
+ MemoryWatcher::MemoryWatcher()
+ {
+@@ -105,6 +110,21 @@ void MemoryWatcher::Step(const Core::CPUThreadGuard& guard)
+   if (!m_running)
+     return;
+ 
++  // Research hook: when $PMV_RAMDUMP names a path and <path>.req exists, write main RAM there and remove the request.
++  if (const char* dump = std::getenv("PMV_RAMDUMP"))
++  {
++    std::string req = std::string(dump) + ".req";
++    if (access(req.c_str(), F_OK) == 0)
++    {
++      auto& memory = guard.GetSystem().GetMemory();
++      if (FILE* f = std::fopen(dump, "wb"))
++      {
++        std::fwrite(memory.GetRAM(), 1, memory.GetRamSizeReal(), f);
++        std::fclose(f);
++      }
++      unlink(req.c_str());
++    }
++  }
+   std::string message = ComposeMessages(guard);
+   sendto(m_fd, message.c_str(), message.size() + 1, 0, reinterpret_cast<sockaddr*>(&m_addr),
+          sizeof(m_addr));
