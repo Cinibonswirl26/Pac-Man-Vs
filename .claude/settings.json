@@ -1,3 +1,42 @@
 {
-  "autoMemoryEnabled": true
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "autoMemoryEnabled": true,
+  "permissions": {
+    "allow": [
+      "Bash(npm test)",
+      "Bash(npm run test:disc *)",
+      "Bash(npm run bench)",
+      "Bash(npm install)",
+      "Bash(node test/*)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)"
+    ],
+    "deny": [
+      "Bash(git push --force *)",
+      "Bash(git push -f *)",
+      "Read(**/*.iso)",
+      "Read(**/*.ciso)",
+      "Read(**/*.gcm)",
+      "Read(**/*.rvz)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/session-setup.sh\"", "timeout": 300 }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/commit-guard.js\"", "timeout": 360, "statusMessage": "Checking the commit against the hard rules" }
+        ]
+      }
+    ]
+  }
 }

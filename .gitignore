@@ -1,3 +1,16 @@
 node_modules
 host/tools/
 host/dist/
+# Game data never goes in the repository (CLAUDE.md, hard rules); .claude/hooks/commit-guard.js also checks
+*.iso
+*.ciso
+*.gcm
+*.gcz
+*.rvz
+*.wbfs
+*.nkit.*
+*.ram
+*.dump
+# Personal Claude Code files
+CLAUDE.local.md
+.claude/settings.local.json
