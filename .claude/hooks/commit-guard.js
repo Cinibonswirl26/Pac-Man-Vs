@@ -40,7 +40,7 @@ const CODE = /^(client|shared|server|host|android|test)\/.*\.(js|mjs|cjs|java|kt
 const BRAND = /\b(nintendo|game ?cube|game ?boy|gba|gcn|dolphin|namco|bandai)\b/i;
 const codeFiles = [...files].filter(f => CODE.test(f));
 const added = [];
-try {
+if (codeFiles.length) try {   // (with no paths, git diff would cover every file)
   for (const l of git('diff', 'HEAD', '-U0', '--', ...codeFiles).split('\n')) if (l.startsWith('+') && !l.startsWith('+++')) added.push(l.slice(1));
 } catch (e) { /* a file new to the repo: read below */ }
 for (const f of codeFiles) {
