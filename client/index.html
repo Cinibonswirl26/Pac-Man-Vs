@@ -59,6 +59,7 @@
   .pl .s { font-size: 18px; font-variant-numeric: tabular-nums; }
   #status { width: 100%; max-width: 900px; display: flex; justify-content: space-between; gap: 8px; color: var(--dim); font-size: 13px; white-space: nowrap; }
   #roleTxt { min-width: 0; overflow: hidden; text-overflow: ellipsis; } #timeTxt { flex: none; }
+  #roleTxt .goal::before { content: ' \00b7  '; }   /* one line: who you are · the goal (two lines on a phone held sideways) */
   #stage { position: relative; flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   canvas.pixel { image-rendering: pixelated; }
   canvas { display: block; max-width: 100%; max-height: 100%; background: #000; border-radius: 6px; touch-action: none; }
@@ -84,10 +85,55 @@
     #status { font-size: 11px; }
   }
   /* on a touch screen on its side the pad floats over the corner instead of taking a strip off the bottom */
+  /* a touch screen held sideways, laid out like a handheld: on the left the status over the pad, in the middle the board
+     at full height, on the right the score chips over the buttons (fullscreen, hop). Nothing covers the board. */
   @media (pointer: coarse) and (orientation: landscape) {
-    #pad { position: fixed; left: calc(10px + env(safe-area-inset-left)); bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 5; padding: 0; grid-template-columns: repeat(3, 50px); grid-template-rows: repeat(2, 50px); opacity: .9; }
-    #stage { padding-left: 176px; padding-right: 88px; }   /* the board sits between the pad's column and the buttons' column, never under them */
+    #game { display: grid; grid-template-columns: 162px minmax(0, 1fr) clamp(112px, 16vw, 150px); grid-template-rows: auto minmax(0, 1fr);
+      grid-template-areas: "status stage hud" "pad stage hud"; column-gap: 12px; row-gap: 8px; align-items: start; padding-block: 6px 8px; }
+    #stage { grid-area: stage; height: 100%; }
+    #status { grid-area: status; flex-direction: column; gap: 4px; white-space: normal; font-size: 12px; line-height: 1.35; max-width: none; }
+    #roleTxt { overflow: visible; } #timeTxt { color: var(--ink); }
+    #hud { grid-area: hud; grid-template-columns: 1fr; gap: 6px; max-width: none; }
+    .pl { display: block; padding: 3px 8px; font-size: 11px; }
+    .pl .n { gap: 5px; } .pl .n .note { display: none; } .pl .dot { width: 11px; height: 11px; }
+    .pl .s { font-size: 15px; line-height: 1.25; }
+    #pad { grid-area: pad; align-self: end; justify-self: start; padding: 0; grid-template-columns: repeat(3, 50px); grid-template-rows: repeat(2, 50px); }
     #hop { width: 72px; height: 72px; font-size: 13px; right: calc(8px + env(safe-area-inset-right)); bottom: calc(64px + env(safe-area-inset-bottom)); }
+    /* the disc's own pictures (the TV screen, Pac-Man's handheld) carry every score: the chips step aside and the picture
+       gets the width */
+    #game.wide { grid-template-columns: 162px minmax(0, 1fr) 84px; }
+    #game.wide #hud { display: none; }
+    #roleTxt span { display: block; } #roleTxt .who { color: var(--ink); font-weight: 700; } #roleTxt .goal::before { content: none; } #roleTxt .goal::first-letter { text-transform: uppercase; }
+  }
+  @media (pointer: coarse) and (orientation: landscape) and (max-width: 640px) {
+    #game { grid-template-columns: 144px minmax(0, 1fr) 96px; column-gap: 10px; }
+    #game.wide { grid-template-columns: 144px minmax(0, 1fr) 72px; }
+    #pad { grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(2, 44px); }
+    .pl { padding: 2px 6px; font-size: 10px; } .pl .s { font-size: 13px; }
+    #status { font-size: 11px; }
+    #hop { width: 60px; height: 60px; font-size: 11px; }
+  }
+  /* menus on a short screen (a phone on its side): a compact title and two columns, so the choices show without scrolling */
+  @media (orientation: landscape) and (max-height: 540px) {
+    #menu, #lobby { width: min(980px, 100%); display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); grid-template-rows: auto auto auto auto 1fr; align-items: start; gap: 12px; padding-block: 10px 16px; }
+    #menu > :first-child, #appStart { grid-column: 1 / -1; }
+    #menu > .card:has(#solo) { grid-column: 1; grid-row: 2 / -1; }   /* the spare last row takes its extra height */
+    #menu > .card:has(#name) { grid-column: 2; grid-row: 2; }
+    #menu > .card:has(#disc) { grid-column: 2; grid-row: 3; }
+    #menu > .note { grid-column: 2; grid-row: 4; }
+    h1 { font-size: 26px; }
+    #logo { max-height: 64px; width: auto; }
+    #menu > :first-child > .note { margin-top: 2px; }
+    #lobby { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); grid-template-rows: auto auto auto 1fr auto;
+      padding-right: 52px; }   /* the seats sit top right: keep them clear of the fullscreen button */
+    #lobby > .card:first-child { grid-column: 1; grid-row: 1; }
+    #hostLinks { grid-column: 1; grid-row: 2; }
+    #lobbyNote { grid-column: 1; grid-row: 3; margin: 0; }
+    #lobby > .card:has(#seats) { grid-column: 2; grid-row: 1 / 5; }
+    #start { grid-column: 2; grid-row: 5; }
+    #seats { grid-template-columns: 1fr; gap: 6px; } .seat { padding: 6px 10px; }
+    .code { font-size: 36px; }
+    #drop > button { flex: none; } #drop > input { flex: 1 1 140px; min-width: 0; }   /* the button keeps one line; the file field wraps under it */
   }
   /* a touch screen held upright: bigger pad buttons under the board, in the thumbs' reach */
   @media (pointer: coarse) and (orientation: portrait) {

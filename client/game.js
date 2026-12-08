@@ -43,7 +43,10 @@
     get(k) { try { return localStorage.getItem(k); } catch { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } }
   };
-  function screen(id) { for (const s of ['menu', 'lobby', 'game']) $(s).classList.toggle('hidden', s !== id); }
+  function screen(id) {   // a new screen starts at its top (the menu's buttons sit low on a phone, and the room code is at the lobby's top)
+    if ($(id).classList.contains('hidden')) scrollTo(0, 0);
+    for (const s of ['menu', 'lobby', 'game']) $(s).classList.toggle('hidden', s !== id);
+  }
 
   // ------------------------------------------------------------------ audio
   let ac = null, master = null, musicNode = null, musicName = null;
@@ -874,7 +877,7 @@
       return `<div class="pl ${i === you ? 'me' : ''} ${pac ? 'pacrole' : ''}"><div class="n"><span class="dot" style="background:${SEAT_COLORS[i]};border-radius:${pac ? '50% 50% 50% 50%' : '50% 50% 3px 3px'}"></span><span class="nm">${esc(names[i])}</span>${pac ? ` <span class="note">${handoff ? 'Pac-Man next' : 'Pac-Man'}</span>` : ''}</div><div class="s">${fmt(snap.scores[i])}</div></div>`;
     }).join('');
     const pacMe = handoff ? snap.next === you : snap.me < 0;
-    $('roleTxt').textContent = (handoff ? (pacMe ? 'You are Pac-Man next' : 'You are a ghost next round') : pacMe ? 'You are Pac-Man' : 'You are a ghost') + ` · first to ${fmt(snap.target)} wins`;
+    $('roleTxt').innerHTML = `<span class="who">${handoff ? (pacMe ? 'You are Pac-Man next' : 'You are a ghost next round') : pacMe ? 'You are Pac-Man' : 'You are a ghost'}</span><span class="goal">first to ${fmt(snap.target)} wins</span>`;
     $('timeTxt').textContent = `${snap.left} pellets left`;
   }
   function renderBanner() {
