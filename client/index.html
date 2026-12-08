@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07080f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Pac-Man Vs.">
 <title>Pac-Man Vs. Online</title>
 <link rel="icon" href="data:,">
 <style>
@@ -12,7 +16,8 @@
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; overscroll-behavior: none; }
-  body { display: flex; flex-direction: column; align-items: center; padding: env(safe-area-inset-top) 12px env(safe-area-inset-bottom); }
+  body { display: flex; flex-direction: column; align-items: center; padding: env(safe-area-inset-top) max(12px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(12px, env(safe-area-inset-left)); }
+  button, select, input, a, label { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }   /* no double-tap zoom or grey flash on a tap */
   .hidden { display: none !important; }
   [hidden] { display: none !important; }
   select { font: inherit; color: var(--ink); background: #0b0d20; border: 2px solid var(--line); border-radius: 6px; padding: 10px 12px; min-height: 44px; width: 100%; margin-top: 4px; }
@@ -32,6 +37,8 @@
   .card h2 { margin: 0; font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
   .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
   .row > * { flex: 1 1 140px; min-width: 0; }
+  .row:has(> label > select) { align-items: flex-end; }   /* fields side by side line up even when one label carries a picture */
+  #turnHint { display: none; flex: 1; align-items: center; justify-content: center; gap: 8px; margin: 0; color: var(--dim); font-size: 13px; text-align: center; }
   .note { color: var(--dim); font-size: 13px; margin: 0; }
   .ok { color: var(--good); }
   .err { color: #ff8a80; min-height: 1.4em; margin: 0; }
@@ -45,10 +52,13 @@
   #hud { width: 100%; max-width: 900px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
   .pl { border: 2px solid var(--line); border-radius: 6px; padding: 4px 8px; min-width: 0; font-size: 13px; }
   .pl.me { border-color: var(--pac); }
-  .pl.pacrole { background: #2a2400; }
+  .pl.pacrole { background: #2a2400; box-shadow: inset 4px 0 0 var(--pac); }   /* Pac-Man's chip: a yellow edge, even where the word is left out */
   .pl .n { display: flex; gap: 6px; align-items: center; overflow: hidden; white-space: nowrap; }
+  .pl .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .pl .n .note { flex: none; }
   .pl .s { font-size: 18px; font-variant-numeric: tabular-nums; }
-  #status { width: 100%; max-width: 900px; display: flex; justify-content: space-between; gap: 8px; color: var(--dim); font-size: 13px; }
+  #status { width: 100%; max-width: 900px; display: flex; justify-content: space-between; gap: 8px; color: var(--dim); font-size: 13px; white-space: nowrap; }
+  #roleTxt { min-width: 0; overflow: hidden; text-overflow: ellipsis; } #timeTxt { flex: none; }
   #stage { position: relative; flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   canvas.pixel { image-rendering: pixelated; }
   canvas { display: block; max-width: 100%; max-height: 100%; background: #000; border-radius: 6px; touch-action: none; }
@@ -70,14 +80,38 @@
     #game { gap: 2px; padding-top: 2px; }
     #hud { gap: 4px; }
     .pl { display: flex; align-items: center; gap: 6px; padding: 1px 6px; font-size: 11px; }
-    .pl .n { flex: 1; min-width: 0; } .pl .n .note { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .pl .s { flex: none; font-size: 13px; }
+    .pl .n { flex: 1; min-width: 0; } .pl .n .note { display: none; } .pl .s { flex: none; font-size: 13px; }   /* the name keeps the room */
     #status { font-size: 11px; }
   }
   /* on a touch screen on its side the pad floats over the corner instead of taking a strip off the bottom */
   @media (pointer: coarse) and (orientation: landscape) {
     #pad { position: fixed; left: calc(10px + env(safe-area-inset-left)); bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 5; padding: 0; grid-template-columns: repeat(3, 50px); grid-template-rows: repeat(2, 50px); opacity: .9; }
+    #stage { padding-left: 176px; padding-right: 88px; }   /* the board sits between the pad's column and the buttons' column, never under them */
+    #hop { width: 72px; height: 72px; font-size: 13px; right: calc(8px + env(safe-area-inset-right)); bottom: calc(64px + env(safe-area-inset-bottom)); }
   }
-  @media (max-width: 520px) { body { padding-inline: 4px; } #hud { grid-template-columns: repeat(2, 1fr); } #seats { grid-template-columns: 1fr; } }   /* a narrow screen: the maze takes the width */
+  /* a touch screen held upright: bigger pad buttons under the board, in the thumbs' reach */
+  @media (pointer: coarse) and (orientation: portrait) {
+    #stage { align-items: flex-start; }   /* scores and board at the top, the pad at the bottom, as on a handheld */
+    #game.wide #stage { flex: 0 1 auto; height: calc(100vw * 0.75); max-height: 100%; }   /* the 4:3 and 3:2 pictures fill the width; the room left over goes to the hint */
+    #game.wide #turnHint { display: flex; }
+    #pad { grid-template-columns: repeat(3, 64px); grid-template-rows: repeat(2, 64px); gap: 8px; padding: 10px 0 6px; }
+    #pad button { font-size: 26px; border-radius: 14px; }
+  }
+  /* iPhone Safari zooms into a field whose text is under 16 px when it is tapped */
+  @media (pointer: coarse) { input, select { font-size: 16px; } }
+  /* a narrow screen (a phone upright): the maze takes the width; the scores are one row of small chips (Pac-Man's is
+     marked by its round dot and its colour) and the status is one line */
+  @media (max-width: 520px) {
+    body { padding-left: max(4px, env(safe-area-inset-left)); padding-right: max(4px, env(safe-area-inset-right)); }
+    #seats { grid-template-columns: 1fr; }
+    label[for=soloRole] { flex-basis: 100%; }
+    #game { gap: 4px; }
+    #hud { gap: 4px; }
+    .pl { padding: 2px 6px; font-size: 11px; }
+    .pl .n { gap: 4px; } .pl .n .note { display: none; } .pl .dot { width: 11px; height: 11px; }
+    .pl .s { font-size: 15px; line-height: 1.2; }
+    #status { font-size: 11px; }
+  }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
   #fullscreen { position: fixed; top: calc(8px + env(safe-area-inset-top)); right: calc(8px + env(safe-area-inset-right)); z-index: 6; width: 44px; height: 44px; min-height: 0; padding: 0; display: flex; align-items: center; justify-content: center; background: rgba(5,6,15,0.7); border-radius: 8px; opacity: .75; }
   #fullscreen:hover, #fullscreen:focus-visible { opacity: 1; }
@@ -230,6 +264,7 @@
   <div id="hud"></div>
   <div id="status"><span id="roleTxt"></span><span id="timeTxt"></span></div>
   <div id="stage"><canvas id="cv" aria-label="Game board"></canvas><div id="banner"></div></div>
+  <p id="turnHint" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><rect x="7" y="2" width="10" height="20" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 13a9 9 0 0 0 7 8M21 11a9 9 0 0 0-7-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Turn your phone sideways for a bigger picture</p>
   <button id="hop" class="hidden" aria-label="Action">HOP</button>
   <div id="pad"><span></span><button data-d="0" aria-label="Up">▲</button><span></span><button data-d="3" aria-label="Left">◀</button><button data-d="2" aria-label="Down">▼</button><button data-d="1" aria-label="Right">▶</button></div>
 </section>

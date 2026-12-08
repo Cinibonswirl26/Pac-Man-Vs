@@ -298,7 +298,7 @@
     return freshCache.get(m);
   }
   function drawPacScreen(ps, now) {
-    const st = $('stage'), cw = Math.max(240, Math.min(st.clientWidth, st.clientHeight * 3 / 2));
+    const st = stageSize(), cw = Math.max(240, Math.min(st.w, st.h * 3 / 2));
     ps.canvas.style.width = cw + 'px'; ps.canvas.style.height = cw * 2 / 3 + 'px';
     const pacs = { pacPlayer: snap.pacPlayer };
     if (snap.phase === 'countdown') ps.cam = { dy: 0 };
@@ -871,7 +871,7 @@
     if (key === hudKey) return; hudKey = key;
     $('hud').innerHTML = [0, 1, 2, 3].map(i => {
       const pac = i === pacSeat;
-      return `<div class="pl ${i === you ? 'me' : ''} ${pac ? 'pacrole' : ''}"><div class="n"><span class="dot" style="background:${SEAT_COLORS[i]};border-radius:${pac ? '50% 50% 50% 50%' : '50% 50% 3px 3px'}"></span>${esc(names[i])}${pac ? ` <span class="note">${handoff ? 'Pac-Man next' : 'Pac-Man'}</span>` : ''}</div><div class="s">${fmt(snap.scores[i])}</div></div>`;
+      return `<div class="pl ${i === you ? 'me' : ''} ${pac ? 'pacrole' : ''}"><div class="n"><span class="dot" style="background:${SEAT_COLORS[i]};border-radius:${pac ? '50% 50% 50% 50%' : '50% 50% 3px 3px'}"></span><span class="nm">${esc(names[i])}</span>${pac ? ` <span class="note">${handoff ? 'Pac-Man next' : 'Pac-Man'}</span>` : ''}</div><div class="s">${fmt(snap.scores[i])}</div></div>`;
     }).join('');
     const pacMe = handoff ? snap.next === you : snap.me < 0;
     $('roleTxt').textContent = (handoff ? (pacMe ? 'You are Pac-Man next' : 'You are a ghost next round') : pacMe ? 'You are Pac-Man' : 'You are a ghost') + ` · first to ${fmt(snap.target)} wins`;
@@ -915,8 +915,14 @@
 
   // ------------------------------------------------------------------ rendering
   let cell = 0, mazeCv = null, fogCv = null, dpr = 1;
+  /** The room the stage has for a picture: its box less its padding (a phone held sideways pads it to keep the
+   *  touch controls' columns clear of the board). */
+  function stageSize() {
+    const st = $('stage'), cs = getComputedStyle(st);
+    return { w: st.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), h: st.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) };
+  }
   function layout() {
-    const st = $('stage'), aw = st.clientWidth, ah = st.clientHeight;
+    const st = stageSize(), aw = st.w, ah = st.h;
     dpr = Math.min(2, window.devicePixelRatio || 1);
     const cd = Math.max(8 * dpr, Math.floor(Math.min(aw * dpr / W, ah * dpr / H)));   // a cell in whole device pixels, so a dense screen loses less to rounding
     const c = cd / dpr;
@@ -1074,6 +1080,7 @@
     const hh = waiting || (!scr && snap.me < 0 ? pacScreenCanvas() : null);
     if (onHandheld !== !!hh) { onHandheld = !!hh; if (onHandheld) { stopMusic(); setSiren(false); setTune(false); stopLoops(); } }
     cv.style.display = scr || hh ? 'none' : '';
+    { const wide = !!(scr || hh), g = $('game'); if (g.classList.contains('wide') !== wide) g.classList.toggle('wide', wide); }   // a picture wider than tall: a phone held upright shows the turn hint
     if (pacScreen) pacScreen.canvas.style.display = hh ? '' : 'none';
     if (screenView) screenView.canvas.style.display = scr ? '' : 'none';
     exchangeTicks(now);
@@ -1163,7 +1170,7 @@
   // the ghosts' circles pull back once Pac-Man reappears lying flat (like the fruit zoom, eased over half a second)
   const pullBack = () => { const a = caughtAge(); return a < DEATH.flatAt ? 1 : 1 + (DEATH.pullBack - 1) * Math.min(1, (a - DEATH.flatAt) / DEATH.pullTime); };
   function fitScreen(scr) {
-    const st = $('stage'), cw = Math.max(200, Math.min(st.clientWidth, st.clientHeight * 4 / 3));
+    const st = stageSize(), cw = Math.max(200, Math.min(st.w, st.h * 4 / 3));
     scr.canvas.style.width = cw + 'px'; scr.canvas.style.height = cw * 3 / 4 + 'px';
     return cw * Math.min(2, window.devicePixelRatio || 1);
   }
