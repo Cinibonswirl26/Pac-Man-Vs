@@ -90,3 +90,7 @@ Offline single player runs the same sim and match in the browser (`client/game.j
   - eat-ghost, fruit and death are mixed exactly as the handheld program's driver does, from samples read off the disc (`useRom`);
   - recreations are used when no disc is loaded.
 - SPEC.md documents the driver arithmetic. The tests pin the tables, so changing a table means updating its test.
+
+## Memory
+
+Auto memory is on for this repo (`.claude/settings.json`). In cloud sessions the auto-memory folder lives in the container and is wiped when the session ends. So anything that must outlast the session goes in this file instead: project rules, the user's standing preferences, and hard-won facts about the original (with SPEC.md or FIDELITY.md for game facts).
