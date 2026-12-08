@@ -27,7 +27,7 @@ ghost records; slot 4 is Pac-Man.
 Ghosts gain nothing on Pac-Man: both run 16 fpc. (The hair of extra ghost speed measured earlier came from
 timing the console's 59.94 Hz frames against the handheld's 59.73 Hz frame counter.)
 
-Each mover has a record (0x80137AE0 + 0xA0 per player, Pac-Man is record 4): the cell it left (+0, +2, px), the cell
+Each mover has a record (0x80147AE0 + 0xA0 per player, Pac-Man is record 4): the cell it left (+0, +2, px), the cell
 it is going to (+4, +6), its direction (+8), a moving flag (+9), a queued direction (+0xA, 0x80 for none), the
 progress (+0xC, float px) and a turned-this-move flag (+0x9C). Each frame, for a player-driven mover:
 
@@ -75,7 +75,7 @@ the other:
 | Frightened time | **600 frames** (10 s). The program also holds 840 frames (14 s) for a seat whose flag (0x80146F00) is clear, but every seat's flag is set at start-up and never cleared, so that branch never runs |
 | Blink | in the last 120 frames the frightened look toggles every 8 frames (bit 3 of the timer) |
 | Ghost eaten | Pac-Man gets the chain value and the ghost's owner loses it (not below 0); the chain starts at 200 on each power pellet and **doubles per ghost, capped at 1600**; everything freezes for **30 frames** after each one |
-| Fruit | A timer starts each round at 1080 + 60 x (random 0-19) frames, i.e. 18-37 s. When it reaches 480 the fruit appears in the middle of the maze (chime + line); at 0 it bursts (stars) and the timer restarts with a new random value, so a fruit shows **600-1740 frames (10-29 s) after the previous one went, for 480 frames (8 s)**, over and over |
+| Fruit | A timer starts each round at 1080 + 60 x (random 0-19) frames, i.e. 18-37 s. It is set when the round is laid out, held through the start jingle, and counts down through the 120-frame "Ready" (watched: 1,620 at set-up, 1,498 on Pac-Man's first step). When it reaches 480 the fruit appears in the middle of the maze (chime + line); at 0 it bursts (stars) and the timer restarts with a new random value, so a fruit shows **600-1740 frames (10-29 s) after the previous one went, for 480 frames (8 s)**, over and over |
 | Fruit taken | 400 points to whoever reaches it; a ghost's view radius goes to 200 px for 720 frames (12 s), easing at 1.3 px per frame (so about 77 frames to grow); a popup "400"; the stars burst (30-frame freeze) |
 | Maze cleared | popup 1600; Pac-Man gets **1600 if his score is still below the target**; if that puts him at or past the target the game ends, else a 240-frame (4 s) pause and a new round |
 | Catch | the catcher gets 1600 and Pac-Man loses 1600, not below 0; a 60-frame freeze, then phase 6 for 180 frames (the amber picture and message), then the exchange screen (below) |

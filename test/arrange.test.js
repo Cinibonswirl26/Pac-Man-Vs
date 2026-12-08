@@ -173,7 +173,8 @@ const give = (s, kind, e) => { spawn(s, kind); put(e, 11, 13, 1); LV.update(s, i
   g.dash = 0; LV.update(s, press); ok(!g.dash, 'pressing again during the cooldown does nothing');
   run(s, Math.ceil(S.CFG.dashCool / S.CFG.tick) + 1, { pac: null, ghosts: [3, null, null] }); ok(g.dashCool === 0 && !g.dash, 'the cooldown runs out');
   put(g, 11, 13, 3); LV.update(s, { pac: null, ghosts: [3, null, null], act: [true, false, false] }); ok(near(g.dash, S.CFG.dashMult, 0.1) && g.dir === 3, 'then the button fires another one, the new way it faces');
-  run(s, 300); LV.update(s, press); ok(g.dashLeft === 0 && !g.dash, 'after 10 s the button does nothing');
+  run(s, 300); put(g, 11, 13, 1); LV.update(s, press);   // off the arrows: only the capsule could fire it
+  ok(g.dashLeft === 0 && !g.dash, 'after 10 s the button does nothing');
   s = LV.newRound([1600, 0, 0, 0], 0); park(s); g = s.ghosts[0]; put(s.pac, 3, 1, 1); give(s, 'cyan', g);
   ok(g.clone && near(g.clone.x, 23 - g.x, 0.01), 'cyan: a mirror ghost');
   put(s.pac, Math.floor(g.clone.x), 13, 1); LV.update(s, idle);

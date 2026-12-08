@@ -149,7 +149,8 @@
       eaten: 0, fruitTimer: fruitGap(opts.rng || Math.random), fruit: null, freeze: 0, trail: [], trailLast: -1
     }, ARR ? { big: new Uint8Array(W * H), pot: 0, rng: opts.rng || Math.random, padsUsed: new Uint8Array(PADS.length) } : {});
   }
-  function ent(p) { return { x: p[0] + 0.5, y: p[1] + 0.5, dir: 1, want: 1 }; }
+  // still: at round start every mover stands until its player first presses a direction (the original starts each with no direction)
+  function ent(p) { return { x: p[0] + 0.5, y: p[1] + 0.5, dir: 1, want: 1, still: true }; }
   /** The fruit timer's starting value: 1080 + 60 x (0..19) frames in the original. */
   function fruitGap(rng) { return CFG.fruitGapMin + CFG.fruitGapStep * Math.floor(rng() * CFG.fruitGapSteps); }
 
@@ -466,8 +467,9 @@
     if (ARR) tickEffects(s, dt);
 
     // Pac-Man
-    if (inputs.pac != null) s.pac.want = inputs.pac;
-    if (s.pac.air) flyStep(s, s.pac, 'pac', dt);
+    if (inputs.pac != null) { s.pac.want = inputs.pac; s.pac.still = false; }
+    if (s.pac.still) { /* not pressed yet */ }
+    else if (s.pac.air) flyStep(s, s.pac, 'pac', dt);
     else if (s.pac.bonk > 0) s.pac.bonk = Math.max(0, s.pac.bonk - dt);     // dizzy against a wall: going nowhere
     else {
       const chewing = s.pac.slow > 0 ? 16 / 17 : 1;                           // the pellet window: 17 frames per cell instead of 16
@@ -513,12 +515,12 @@
         if (t) { g.air = { x0: g.x, y0: g.y, x1: t[0] + 0.5, y1: t[1] + 0.5, t: 0, dur: CFG.jumpTime, to: -1 }; g.dash = 0; s.events.push('hop'); continue; }
       }
       const inp = inputs.ghosts[i];
-      if (inp != null) g.want = inp;
+      if (inp != null) { g.want = inp; g.still = false; }
       if (g.dashLeft > 0 && pressed && !g.dash && !(g.dashCool > 0)) {     // the red capsule's dash, on the button: fired the way it faces, then a cooldown
         g.dash = CFG.dashMult; g.turned = false; g.dashCool = CFG.dashCool; s.events.push('dash');
       }
       if (g.hold > 0) { g.hold = Math.max(0, g.hold - dt); continue; }   // set down on the tunnel's hidden cell after the hold
-      moveEnt(s, g, (g.mode === 'fright' ? CFG.frightSpeed : g.grey ? CFG.greySpeed : CFG.ghostSpeed) * (inTunnel(g) ? CFG.tunnelSlow : 1), dt, 'ghost');
+      if (!g.still) moveEnt(s, g, (g.mode === 'fright' ? CFG.frightSpeed : g.grey ? CFG.greySpeed : CFG.ghostSpeed) * (inTunnel(g) ? CFG.tunnelSlow : 1), dt, 'ghost');
       if (Math.floor(g.x) === W) { if (!g.held) { g.x = W + 0.5; g.hold = CFG.tunnelHold; g.held = true; } } else g.held = false;
       padCheck(s, g, 'ghost');
       if (ARR) { moveClone(g); if (g.dropLeft > 0) dropBig(s, g); }

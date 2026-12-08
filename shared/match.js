@@ -18,6 +18,7 @@
   // screen. There the shown scores wait 60 frames, step 10 points a frame, and the points' texts fade out over 64 frames;
   // then the new Pac-Man may press Start. EXCHANGE is that wait, in seconds from the exchange screen's start.
   const FPS = 59.94, CAUGHT = 240 / FPS;
+  const READY_FRUIT = 121 / FPS;
   const EXCHANGE = steal => (60 + Math.ceil(Math.max(0, steal || 0) / 10) + 64) / FPS;
   // the original waits for the new Pac-Man's Start for as long as it takes; a computer player takes this long once it may
   const CPU_START = 120 / FPS;
@@ -70,6 +71,8 @@
       // every stand-in starts the round grey again (measured on the original: a stand-in woken in one round is grey at the
       // start of the next)
       this.sim = this.Sim.newRound(this.scores, this.pac, { target: this.target, standin, players: this.slots, rng: this.rng });
+      // the fruit timer already runs during "Ready" (measured: 121 frames down by the step before the movers' first)
+      this.sim.fruitTimer -= READY_FRUIT;
       this.phase = 'countdown'; this.phaseLeft = COUNTDOWN;
     }
     /** Advance one fixed step. inputs[i] is the latest direction for human seat i.

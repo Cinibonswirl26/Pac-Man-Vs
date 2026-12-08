@@ -32,7 +32,7 @@ ok(near(S.CFG.frightSpeed / S.CFG.pacSpeed, 16 / 21, 1e-9) && near(S.CFG.eyeSpee
   const s = S.newRound([1600, 0, 0, 0], 0);
   const px = Math.floor(s.pac.x), py = Math.floor(s.pac.y);
   const dir = [0, 1, 2, 3].find(d => !'#=D_'.includes(S.ROWS[py + S.DIRS[d][1]][(px + S.DIRS[d][0] + S.W) % S.W]));
-  s.pac.dir = dir; s.pac.want = dir;
+  s.pac.dir = dir; s.pac.want = dir; s.pac.still = false;
   const startX = s.pac.x, startY = s.pac.y; let t = 0;
   while (Math.hypot(s.pac.x - startX, s.pac.y - startY) < 1 - 1e-9 && t < 200) { S.update(s, idle); t++; if (s.over) break; }
   const secs = t * S.CFG.tick; ok(near(secs, 16 / 59.7275, 0.04), `one cell should take ${(16 / 59.7275).toFixed(3)}s, took ${secs.toFixed(3)}s`);
@@ -122,6 +122,7 @@ ok(near(S.CFG.frightSpeed / S.CFG.pacSpeed, 16 / 21, 1e-9) && near(S.CFG.eyeSpee
   g.x = s.fruit.x; g.y = s.fruit.y; S.update(s, idle);
   ok(!s.fruit && s.scores[p] === before + 400, 'ghost gets 400 for the fruit, got ' + (s.scores[p] - before));
   const v = S.view(s, p); ok(v.sight > base * 1.5 && v.boost > 0, 'ghost view is wider after the fruit');
+  s.fruitTimer = 1e9;   // the ghost stays on the fruit cell: no second fruit for it to take while the boost is timed
   let t = 0; while (S.view(s, p).boost > 0 && t < 2000) { S.update(s, idle); t++; if (s.over) break; }
   ok(near(t * S.CFG.tick, S.CFG.fruitSightTime, 0.3), 'view boost lasts ' + S.CFG.fruitSightTime + 's');
   const u = S.newRound([1600, 0, 0, 0], 0); u.fruitTimer = S.CFG.fruitStay + 0.001; const k = u.pellets.findIndex(v => v === 1); u.pac.x = (k % S.W) + 0.5; u.pac.y = Math.floor(k / S.W) + 0.5; S.update(u, idle);
