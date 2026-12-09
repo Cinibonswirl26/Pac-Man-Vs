@@ -440,7 +440,8 @@
       // from the count's end + 64: the same player keeps the handheld, so nobody presses Start)
       const steal = stake(st), T = exchangeTimes(steal), clear = st.loser < 0;
       const fade4 = from => clamp((f - from) * EX.fadeStep / 255);
-      const r = f - T.ready, ready = !st.final && (leaving || r >= 0), readyA = leaving ? 1 : fade4(T.ready);
+      // (after a clear the leave starts on the ready frame itself, so the icon's fade-in runs on through it)
+      const r = f - T.ready, ready = !st.final && (leaving || r >= 0), readyA = leaving && !clear ? 1 : fade4(T.ready);
       // after Start the two circles that swap go dark and come back with their pictures swapped; the labels, bars and
       // message fade from 90 frames; rings fade from 240 while their tags stay bright
       const swapA = leaving ? clamp(L * EX.fadeStep / 255) : 1, restA = leaving ? 1 - clamp((L - EX.shrinkAt) * EX.fadeStep / 255) : 1;

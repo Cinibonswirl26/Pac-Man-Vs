@@ -22,7 +22,8 @@
   const EXCHANGE = steal => (60 + Math.ceil(Math.max(0, steal || 0) / 10) + 64) / FPS;
   // A cleared maze goes the same way (watched live): the bonus a frame after the last pellet, 240 frames, then the same
   // screen counting the bonus onto Pac-Man's score, and from its end straight to the next round's start jingle (the
-  // same player keeps the handheld, so nobody presses Start).
+  // same player keeps the handheld, so nobody presses Start). A bonus that reaches the target ends the game instead
+  // (SPEC.md, read from the program): ROUND_END, then the results.
   // the original waits for the new Pac-Man's Start for as long as it takes; a computer player takes this long once it may
   const CPU_START = 120 / FPS;
 
@@ -97,7 +98,7 @@
           inp.act.push(this.isHuman(p) ? !!(acts && acts[p]) : this.Sim.cpuAct(s, gi, this.rng, dt || this.Sim.CFG.tick));
         }
         this.Sim.update(s, inp, dt);
-        if (s.over) { this.phase = 'roundover'; this.phaseLeft = s.catcher >= 0 && (s.overReason === 'caught' || s.overReason === 'won') ? CAUGHT + EXCHANGE(s.steal) : s.bonus > 0 ? CAUGHT + EXCHANGE(s.bonus) : ROUND_END; }
+        if (s.over) { this.phase = 'roundover'; this.phaseLeft = s.catcher >= 0 && (s.overReason === 'caught' || s.overReason === 'won') ? CAUGHT + EXCHANGE(s.steal) : s.bonus > 0 && s.overReason === 'cleared' ? CAUGHT + EXCHANGE(s.bonus) : ROUND_END; }
       } else if (this.phase === 'roundover') {
         this.phaseLeft -= dt;
         if (this.phaseLeft <= 0) {

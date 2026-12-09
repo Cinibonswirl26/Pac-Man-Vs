@@ -349,5 +349,54 @@ ok(near(S.CFG.frightSpeed / S.CFG.pacSpeed, 16 / 21, 1e-9) && near(S.CFG.eyeSpee
   s = mk(5.5 + 1 / 8, 1); go(s, 3); ok(s.pac.dir === 3, 'turned back'); go(s, 0, 4);
   ok(s.pac.dir === 3 && s.pac.x < 5.5, `no turn at the junction it just left (${s.pac.x.toFixed(3)})`);
 }
+// The rules watched frame by frame in the parity check (FIDELITY.md, "Parity check"), one update a frame
+{
+  const F = 1 / 59.94, W = S.W, at = (x, y) => y * W + x;
+  const fresh = seed => {
+    const s = S.newRound([1600, 0, 0, 0], 0, { rng: S.mulberry(seed) }); s.fruitTimer = 1e9;
+    s.ghosts.forEach((g, i) => { g.x = 8.5 + 3 * i; g.y = 18.5; });          // out of the way, standing still (no input yet)
+    s.pac.x = 1.5; s.pac.y = 19.5; return s;
+  };
+  const walk = (e, x, y, dir) => { e.x = x; e.y = y; e.dir = e.want = dir; e.still = false; };
+  // Pac-Man eats on reaching the centre: 8 frames from 4 px short of it
+  let s = fresh(1); walk(s.pac, 3, 4.5, 1);
+  for (let k = 0; k < 7; k++) S.update(s, { pac: 1, ghosts: [null, null, null] }, F);
+  ok(s.pellets[at(3, 4)] && s.scores[0] === 1600, 'no pellet eaten short of its centre (7 frames of 8)');
+  S.update(s, { pac: 1, ghosts: [null, null, null] }, F);
+  ok(!s.pellets[at(3, 4)] && s.scores[0] === 1610 && s.pac.x === 3.5, 'eaten on the frame he reaches it');
+  // a move starts on a whole frame: a frightened ghost 6 px short of a centre (15.75 frames at 8/21 px a frame) lands on
+  // it at frame 16 with a short step and takes the next cell's 21 frames from there
+  s = fresh(2); s.frightLeft = 10; const g = s.ghosts[1]; g.mode = 'fright'; g.frightAt = -1; walk(g, 5.5 - 0.75, 13.5, 1);
+  const gin = { pac: null, ghosts: [null, 1, null] };
+  for (let k = 0; k < 16; k++) S.update(s, gin, F);
+  ok(Math.abs(g.x - 5.5) < 1e-9, `on the centre at frame 16 (${g.x.toFixed(4)})`);
+  for (let k = 0; k < 21; k++) S.update(s, gin, F);
+  ok(Math.abs(g.x - 6.5) < 1e-9, `the next centre 21 frames later (${g.x.toFixed(4)})`);
+  // contact: centres exactly 2 px apart touch, 2.125 px do not
+  s = fresh(3); s.pac.x = 3.5; s.pac.y = 4.5; s.ghosts[1].x = 3.5 + 2.125 / 8; s.ghosts[1].y = 4.5; S.update(s, idle, F);
+  ok(!s.over, '2.125 px apart is not a catch');
+  s.ghosts[1].x = 3.75; S.update(s, idle, F);
+  ok(s.over && s.overReason === 'caught' && s.catcher === S.playerOfGhost(s, 1), 'exactly 2 px apart is');
+  // a power pellet: the ghosts keep their heading, at their own speed in that frame and at fright speed from the next
+  s = fresh(4); s.pellets[at(3, 4)] = 2; s.pac.x = 3.5; s.pac.y = 4.5; walk(s.ghosts[1], 5, 13.5, 1);
+  let x0 = s.ghosts[1].x; S.update(s, gin, F);
+  ok(s.events.includes('power') && s.ghosts[1].mode === 'fright' && s.ghosts[1].dir === 1 && Math.abs(s.ghosts[1].x - x0 - S.CFG.ghostSpeed * F) < 1e-9, 'on the power pellet a ghost carries on the same way at its own speed that frame');
+  x0 = s.ghosts[1].x; S.update(s, gin, F);
+  ok(s.ghosts[1].dir === 1 && Math.abs(s.ghosts[1].x - x0 - S.CFG.frightSpeed * F) < 1e-9, 'and at fright speed from the next');
+  // eating a ghost: 29 still frames, then everything moves on the 30th
+  s = fresh(5); s.pellets.fill(0); s.left = 99; walk(s.pac, 4, 4.5, 1); s.frightLeft = 10; s.ghosts[0].mode = 'fright'; s.ghosts[0].x = 4; s.ghosts[0].y = 4.5;
+  S.update(s, { pac: 1, ghosts: [null, null, null] }, F);
+  ok(s.ghosts[0].mode === 'eyes', 'the frightened ghost is eaten');
+  let n = 0; x0 = s.pac.x; while (n < 60) { S.update(s, { pac: 1, ghosts: [null, null, null] }, F); if (s.pac.x !== x0) break; n++; }
+  ok(n === 29, `29 still frames after eating a ghost, moving again on the 30th (${n})`);
+  // the eyes stop on the home cell's centre; whole again from the next frame, the ghost walks up on its own and stops
+  // under the wall above the door
+  s = fresh(6); const e = s.ghosts[0]; e.mode = 'eyes'; walk(e, 11.5, 8.5, 2);
+  let k = 0, home = null; while (e.mode === 'eyes' && k++ < 300) { S.update(s, idle, F); if (e.mode === 'eyes') home = [e.x, e.y]; }
+  ok(home && home[0] === S.maze.door[0] + 0.5 && home[1] === S.maze.house.y0 + 0.5, `the eyes stop on the home cell's centre (${home})`);
+  ok(e.dir === 0 && e.x === home[0] && Math.abs(home[1] - e.y - S.CFG.ghostSpeed * F) < 1e-9, 'the next frame the ghost is whole and takes its first step up');
+  for (let j = 0; j < 120; j++) S.update(s, idle, F);
+  ok(e.mode === 'normal' && e.x === 11.5 && e.y === 8.5, `left alone, the revived ghost walks up to the wall above the door (${e.x}, ${e.y})`);
+}
 console.log(fails ? `${fails} FAILED` : 'all sim checks passed');
 process.exit(fails ? 1 : 0);

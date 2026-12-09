@@ -159,6 +159,14 @@ const give = (s, kind, e) => { spawn(s, kind); put(e, 11, 13, 1); LV.update(s, i
   s = LV.newRound([1600, 0, 0, 0], 0); park(s); give(s, 'orange', s.pac);
   ok(near(s.pac.digest, S.CFG.capsuleTime, 0.05), 'orange: a digest timer');
   put(s.pac, 5, 13, 3); run(s, 20, { pac: 3, ghosts: [null, null, null] }); ok(s.pac.bigSlow === 0 && s.eaten > 2, 'orange: pellets go down without a slowdown');
+  // fast enough to reach a centre and leave it in one update (the red capsule's 2x and a dash's 4x: about a cell an
+  // update, each one ending just short of the next centre): he still eats on every centre he reaches
+  s = LV.newRound([1600, 0, 0, 0], 0, { rng: S.mulberry(6) }); park(s); s.fruitTimer = 1e9;
+  put(s.pac, 2, 4, 1); s.pac.speedLeft = S.CFG.capsuleTime; s.pac.dash = S.CFG.dashMult; s.pellets[4 * LV.W + 2] = 0;
+  run(s, 6, { pac: 1, ghosts: [null, null, null] });
+  const reached = Math.floor(s.pac.x - 0.5 + 1e-9), skipped = [];
+  for (let x = 3; x <= reached; x++) if (s.pellets[4 * LV.W + x]) skipped.push(x);
+  ok(reached >= 6 && !skipped.length && s.eaten === reached - 2, `a dashing, sped-up Pac-Man eats every pellet he passes (reached x ${reached}, left ${skipped.join(',') || 'none'})`);
   s = LV.newRound([1600, 0, 0, 0], 0); park(s); give(s, 'gold', s.pac);
   ok(s.scores[0] === 1700 && !s.pac.speedLeft && !s.pac.clone && !s.pac.digest, 'gold: 100 points and nothing else');
 }
@@ -193,6 +201,17 @@ const give = (s, kind, e) => { spawn(s, kind); put(e, 11, 13, 1); LV.update(s, i
   const dest = [g.air.x1, g.air.y1]; LV.update(s, { pac: null, ghosts: [null, null, null], act: [true, false, false] }); ok(g.air && g.air.x1 === dest[0], 'pressing again in the air does nothing');
   run(s, 20); ok(!g.air && Math.abs(g.x - dest[0]) < 0.4 && Math.abs(g.y - dest[1]) < 0.4, 'it lands where it was sent');
   run(s, 300); LV.update(s, { pac: null, ghosts: [null, null, null], act: [true, false, false] }); ok(g.hopLeft === 0 && !g.air, 'after 10 s the button does nothing');
+  // a ghost out of sight in the tunnel: the pot takes it out for good, and its hop waits until it is back in the maze
+  const hide = g => { g.x = LV.W + 0.5; g.y = 10.5; g.dir = g.want = 3; g.tunnelTo = LV.W - 0.5; g.hold = 0.4; g.still = false; };
+  s = LV.newRound([1600, 0, 0, 0], 0, { rng: S.mulberry(8) }); park(s); s.fruitTimer = 1e9; g = s.ghosts[0]; put(s.pac, 3, 1, 1);
+  hide(g); give(s, 'pink', s.pac); run(s, Math.ceil(S.CFG.potTime / S.CFG.tick) + 30, { pac: null, ghosts: [0, null, null] });
+  ok(!g.potted && Math.abs(g.x - 11.5) < 4 && !g.hold && g.tunnelTo == null && !LV.wallAt(Math.floor(g.x), Math.floor(g.y), "ghost"), `a ghost potted from the tunnel stays out of it (at ${g.x.toFixed(1)},${g.y.toFixed(1)})`);
+  s = LV.newRound([1600, 0, 0, 0], 0, { rng: S.mulberry(9) }); park(s); s.fruitTimer = 1e9; g = s.ghosts[0]; put(s.pac, 3, 1, 1);
+  g.hopLeft = S.CFG.capsuleTime; hide(g);
+  LV.update(s, { pac: null, ghosts: [null, null, null], act: [true, false, false] });
+  ok(!g.air && !s.events.includes('hop') && g.x >= LV.W, 'no hop while out of sight in the tunnel');
+  let n = 0; while (g.hold > 0 && n++ < 30) LV.update(s, idle);
+  ok(g.x === LV.W - 0.5 && n === 11, `it comes out on the far border cell when its hold runs out (${n} updates)`);
   s = LV.newRound([1600, 0, 0, 0], 0); park(s); g = s.ghosts[0]; put(s.pac, 3, 1, 1); give(s, 'orange', g);
   for (let x = 1; x <= 21; x++) s.pellets[13 * 23 + x] = 0; put(g, 5, 13, 1); run(s, 100, { pac: null, ghosts: [1, null, null] });   // a cleared row
   const nb = s.big.reduce((a, b) => a + b, 0);

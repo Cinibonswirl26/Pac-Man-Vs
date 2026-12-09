@@ -617,7 +617,8 @@
   const exchangeDone = () => !snap || !art.screens || !exch || performance.now() >= exchReadyAt();
   const byCatch = s => !!s && s.catcher >= 0 && (s.why === 'caught' || s.why === 'won');
   // a cleared maze: the bonus counted on the same screens (the amber picture, then the exchange screen), then on at once
-  const byClear = s => !!s && s.catcher < 0 && s.bonus > 0 && (s.why === 'cleared' || s.why === 'won');
+  // (a bonus that reaches the target ends the game at once instead: no screens, as SPEC.md reads the program)
+  const byClear = s => !!s && s.catcher < 0 && s.bonus > 0 && s.why === 'cleared';
   const exchTune = () => !!(exch && !exch.final && !exch.clear && !exch.leaveT0 && (snap.phase === 'roundover' || snap.phase === 'handoff') && performance.now() >= exchReadyAt());
   function ready() {
     if (!myHandoff() || !exchangeDone()) return false;
@@ -826,8 +827,9 @@
   const leaving = now => !!(exch && exch.leaveT0 && snap && snap.phase === 'countdown' && now - exch.leaveT0 < TRANSITION * 1000);
   // Screens drawn from the disc between rounds: the exchange after a catch (through the hand-over, and after Start the
   // circles flying to their places, which only the TV shows) and the final results.
-  // Pac-Man's player keeps the handheld through the whole catch (its death, then the still maze), then sees the TV's exchange screen.
-  const discScreen = () => (snap && art.screens && ((((snap.phase === 'roundover' && (byCatch(snap) || byClear(snap))) || (snap.phase === 'handoff' && exch)) && !(snap.me < 0 && snap.phase === 'roundover' && caughtAge() < DEATH.handEnd)) ||
+  // Pac-Man's player keeps the handheld through the whole catch (its death, then the still maze), then sees the TV's exchange
+  // screen; after a clear they see the TV's screens from the start (the amber picture and their own bonus counted).
+  const discScreen = () => (snap && art.screens && ((((snap.phase === 'roundover' && (byCatch(snap) || byClear(snap))) || (snap.phase === 'handoff' && exch)) && !(snap.me < 0 && isCaught() && caughtAge() < DEATH.handEnd)) ||
     snap.phase === 'final' || (snap.me >= 0 && leaving(performance.now())))) ? sharedScreen() : null;
   function onSnap(force) {
     if (!snap) return;
@@ -842,7 +844,7 @@
           exch = { t0: phaseT0 + PacMatch.CAUGHT * 1000, before, after, loser: snap.pacPlayer, winner: snap.catcher, pac: snap.pacPlayer, steal: snap.steal, target: snap.target, standin: standins(), final: snap.why === 'won', ticks: -1 };
         } else if (snap.phase === 'roundover' && byClear(snap)) {
           const after = snap.scores.slice(), before = after.slice(); before[snap.pacPlayer] -= snap.bonus;
-          exch = { t0: phaseT0 + PacMatch.CAUGHT * 1000, before, after, loser: -1, winner: snap.pacPlayer, pac: snap.pacPlayer, steal: snap.bonus, target: snap.target, standin: standins(), final: snap.why === 'won', clear: true, ticks: -1 };
+          exch = { t0: phaseT0 + PacMatch.CAUGHT * 1000, before, after, loser: -1, winner: snap.pacPlayer, pac: snap.pacPlayer, steal: snap.bonus, target: snap.target, standin: standins(), final: false, clear: true, ticks: -1 };
         } else if (snap.phase === 'countdown' && exch && (lastPhase === 'handoff' || (lastPhase === 'roundover' && exch.clear))) {
           // Start was pressed (or, after a cleared maze, the count is over): the remaining circles go to their ghost slots in the coming round
           exch.leaveT0 = phaseT0; exch.slots = {};

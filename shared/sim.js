@@ -197,6 +197,7 @@
   // Eaten ghosts' eyes steer themselves ('eyes': the original runs them on a routine of their own) and turn at will.
   const LATE = 3 / CELL;
   let CLOCK = 0;   // the round's time (s) at the start of this update: the original's frames fall on whole multiples of 1/FPS
+  const PASSED = [];   // the cells whose centres Pac-Man reached during this update's move (he eats on reaching a centre)
   function step(e, speed, dt, who, stop) {
     const all = speed * dt; let rem = all;
     let guard = 8;
@@ -207,12 +208,14 @@
       let ahead = (cx - e.x) * dx + (cy - e.y) * dy;
       if (Math.abs(ahead) <= 1e-9 && !e.driftAx) {
         e.x = cx; e.y = cy; ahead = 0;
+        if (who === 'pac') PASSED.push(Math.floor(e.y) * W + Math.floor(e.x));
         if (stop && stop(e)) return;                                       // eyes stop on the home cell's centre
         if (e.want !== e.dir && !(rules && e.lock) && canGo(e, e.want, who)) { e.dir = e.want; dx = DIRS[e.dir][0]; dy = DIRS[e.dir][1]; if (rules) e.lock = 1; }
         if (!canGo(e, e.dir, who)) return;
         if (TROW[Math.floor(e.y)] && ((dx < 0 && cx === 0.5) || (dx > 0 && cx === W - 0.5))) {
           // out through the tunnel: the far border cell is the same place. A ghost walks on out of sight first (update()
-          // holds it); Pac-Man (and eyes) come out there the next frame, and that frame takes no step
+          // holds it); Pac-Man comes out there the next frame, and that frame takes no step (watched). Eyes are taken to
+          // do as Pac-Man does: not watched, and the program's 30-frame walk is on the ghosts' records, which eyes are
           const far = dx < 0 ? W - 0.5 : 0.5;
           if (who === 'ghost') { e.tunnelTo = far; return; }
           e.x = far; rem -= speed / FPS; continue;
@@ -372,6 +375,7 @@
     for (const g of s.ghosts) {
       if (g.mode === 'eyes' || g.grey) continue;
       g.x = DOOR[0] + 0.5; g.y = HOUSE.y0 + 0.5; g.dir = g.want = 0; g.mode = 'normal'; g.dash = 0; g.bonk = 0; g.air = null; g.clone = null; g.potted = true; g.onPad = -1;
+      g.hold = 0; g.tunnelTo = null;                                     // out of the tunnel too, if it was on its way through
     }
     s.pot = CFG.potTime; s.events.push('pot');
   }
@@ -431,7 +435,21 @@
     if (e.x >= W) return false;
     const cx = Math.floor(e.x) + 0.5, cy = Math.floor(e.y) + 0.5;
     if ((cx - e.x) * DIRS[e.dir][0] + (cy - e.y) * DIRS[e.dir][1] > 1e-9) return false;   // still short of the centre
-    const pi = Math.floor(e.y) * W + Math.floor(e.x), real = e === s.pac;
+    return eatAt(s, Math.floor(e.y) * W + Math.floor(e.x), e === s.pac);
+  }
+  /** At 30 updates a second a fast Pac-Man (a capsule's speed, a dash) can reach a cell's centre and leave it in one
+   *  update: he eats every centre he reached on the way, in order, and his clone the mirrored cells. */
+  function eatPassed(s) {
+    const here = Math.floor(s.pac.y) * W + Math.floor(s.pac.x);
+    for (const pi of PASSED) {
+      if (pi === here) continue;                 // the cell he stands in: eatCell, after
+      if (eatAt(s, pi, true)) return true;
+      const y = Math.floor(pi / W), x = pi % W;
+      if (s.pac.clone && eatAt(s, y * W + (W - 1 - x), false)) return true;
+    }
+    return false;
+  }
+  function eatAt(s, pi, real) {
     if (ARR && s.big[pi]) {                     // a big pellet dropped by a ghost: a dot like the rest, worth more, and slow to chew
       s.big[pi] = 0; s.left--; s.eaten++; s.events.push('bigpellet'); award(s, s.pacPlayer, CFG.bigPts);
       if (real && !s.pac.dash && !(s.pac.speedLeft > 0) && !(s.pac.digest > 0)) s.pac.bigSlow = CFG.bigSlowTime;   // a slowdown that restarts on each one, not a stop that adds up
@@ -513,7 +531,9 @@
       if (s.pac.slow > 0) s.pac.slow = Math.max(0, s.pac.slow - dt);
       const heavy = s.pac.bigSlow > 0 && !s.pac.dash ? CFG.bigSlowSpeed : 1;  // after a big pellet: slower for a moment (a dash is not slowed)
       if (s.pac.bigSlow > 0) s.pac.bigSlow = s.pac.dash ? 0 : Math.max(0, s.pac.bigSlow - dt);
+      PASSED.length = 0;
       moveEnt(s, s.pac, CFG.pacSpeed * chewing * heavy * (s.pac.speedLeft > 0 ? CFG.speedMult : 1), dt, 'pac');
+      if (eatPassed(s)) return;
       padCheck(s, s.pac, 'pac');
     }
     if (!s.pac.air && s.time - s.trailLast >= CFG.trailEvery - dt / 2) { s.trail.push({ x: s.pac.x, y: s.pac.y, t: s.time }); s.trailLast = s.time; }   // to the nearest tick
@@ -549,20 +569,20 @@
       if (g.stun > 0) { g.stun = Math.max(0, g.stun - dt); continue; }   // knocked dizzy by a dash: cannot move, catch or take anything
       if (g.bonk > 0) { g.bonk = Math.max(0, g.bonk - dt); continue; }   // dizzy from its own dash into a wall: the same
       if (g.potted) continue;                                            // held in the pot
+      const inp = inputs.ghosts[i];
+      if (inp != null) { g.want = inp; g.still = false; }
+      if (g.hold > 0) {                                                   // out of sight in the tunnel (the action button waits too)
+        g.hold -= dt;
+        if (g.hold <= 1e-9) { g.hold = 0; g.x = g.tunnelTo; g.tunnelTo = null; }   // set down on the far border cell's centre; it walks in from the next frame
+        continue;
+      }
       const pressed = !!(inputs.act && inputs.act[i]) && !g.grey;
       if (g.hopLeft > 0 && pressed) {                                      // the hop, on its player's button: off to a cell near Pac-Man
         const t = hopTarget(s);
         if (t) { g.air = { x0: g.x, y0: g.y, x1: t[0] + 0.5, y1: t[1] + 0.5, t: 0, dur: CFG.jumpTime, to: -1 }; g.dash = 0; s.events.push('hop'); continue; }
       }
-      const inp = inputs.ghosts[i];
-      if (inp != null) { g.want = inp; g.still = false; }
       if (g.dashLeft > 0 && pressed && !g.dash && !(g.dashCool > 0)) {     // the red capsule's dash, on the button: fired the way it faces, then a cooldown
         g.dash = CFG.dashMult; g.turned = false; g.dashCool = CFG.dashCool; s.events.push('dash');
-      }
-      if (g.hold > 0) {                                                   // out of sight in the tunnel
-        g.hold -= dt;
-        if (g.hold <= 1e-9) { g.hold = 0; g.x = g.tunnelTo; g.tunnelTo = null; }   // set down on the far border cell's centre; it walks in from the next frame
-        continue;
       }
       if (!g.still) moveEnt(s, g, (g.mode === 'fright' && g.frightAt !== s.tick ? CFG.frightSpeed : g.grey ? CFG.greySpeed : CFG.ghostSpeed) * (inTunnel(g) ? CFG.tunnelSlow : 1), dt, 'ghost');
       if (g.tunnelTo != null && g.x < W) { g.x = W + 0.5; g.hold = CFG.tunnelHold - dt; }   // this frame is the first of the 30

@@ -108,4 +108,15 @@ for (const seed of [3, 7, 11]) {
   let n = 0; while (m.phase === 'roundover' && n < 2000) { m.tick([null, null, null, null], F); n++; }
   ok(m.phase === 'countdown' && m.pac === pac && Math.abs(n - (240 + 60 + 160 + 64)) <= 1, `then 240 frames, the count's 284 and straight on to the next round's jingle with the same Pac-Man (${n} frames, ${m.phase})`);
 }
+// A clear whose bonus reaches the target ends the game: no clear screens, the results after the short round end
+{
+  const m = new Match(() => true, 7, {}); m.start();
+  while (m.phase !== 'play') m.tick([null, null, null, null]);
+  const s = m.sim, pac = m.pac, F = 1 / 59.94; s.pellets.fill(0); s.big && s.big.fill(0); s.scores[pac] = s.target - 100;
+  const k = m.Sim.ROWS.join('').indexOf('.'); s.pellets[k] = 1; s.left = 1; s.pac.x = (k % m.Sim.W) + 0.5; s.pac.y = Math.floor(k / m.Sim.W) + 0.5;
+  m.tick([null, null, null, null], F); m.tick([null, null, null, null], F);
+  ok(m.phase === 'roundover' && s.overReason === 'won' && s.bonus === 1600, 'a bonus that reaches the target wins the game');
+  let n = 0; while (m.phase === 'roundover' && n < 2000) { m.tick([null, null, null, null], F); n++; }
+  ok(m.phase === 'final' && m.winner === pac && Math.abs(n - 240) <= 1, `and goes to the results after the 240-frame round end, without the clear's screens (${n} frames, ${m.phase})`);
+}
 console.log(fails ? fails + ' FAILED' : 'match flow ok'); process.exit(fails ? 1 : 0);
