@@ -22,7 +22,7 @@ ghost records; slot 4 is Pac-Man.
 | Ghost, frightened | **21** | 0.381 | constant at 0x801A4D84 |
 | Ghost, eyes (eaten, flying home) | **10** | 0.8 | constant at 0x801A4DDC |
 | Grey stand-in (not woken) | **24** | 0.333 | constant at 0x801A4DD8 |
-| Ghost in the tunnel stretch | the state's value **x 1.25** (normal 20 fpc = 0.4 px) while on the tunnel row with x < 32 px or x > 128 px: the three visible cells at each end and the border cell (the maze sits one cell in from the program's x = 0); Pac-Man is never slowed there | | constant 1.25 at 0x801A4DA8, flag at 0x801A3130 |
+| Ghost in the tunnel stretch | the state's value **x 1.25** (normal 20 fpc = 0.4 px) while on the tunnel row with x < 32 px or x > 128 px, x being the cell it last left (watched): the three visible cells at each end and the border cell (the maze sits one cell in from the program's x = 0); Pac-Man is never slowed there | | constant 1.25 at 0x801A4DA8, flag at 0x801A3130 |
 
 Ghosts gain nothing on Pac-Man: both run 16 fpc. (The hair of extra ghost speed measured earlier came from
 timing the console's 59.94 Hz frames against the handheld's 59.73 Hz frame counter.)
@@ -42,11 +42,15 @@ progress (+0xC, float px) and a turned-this-move flag (+0x9C). Each frame, for a
    open, else stays put.
 3. **Step** (0x8001E104): each axis moves 8/fpc towards the target, and the progress climbs by 8/fpc.
 4. **Arrival** (0x8001E79C): at 8 px of progress the mover snaps onto the target, which becomes the cell left;
-   +9 and +0x9C clear.
+   +9 and +0x9C clear. The rest of that frame's step is dropped, so every move starts on a frame of its own. At the
+   usual whole-frame speeds nothing is lost; it shows when the speed changes part way along a cell (watched: a ghost
+   that turned frightened half way along reached the centre with a step of 0.19 px, then went on at 0.381).
 
 Computer movers (+0x16 set) skip 1 and 2 for their own routine (0x8001D330), which picks a direction only while
 standing on a cell, so they never turn or turn back mid-move. The tile codes that count as open floor are 15 and
-128-132; code 17 (the ghost-house door) is open to every record but Pac-Man's.
+128-132; code 17 (the ghost-house door) is open to every record but Pac-Man's, both ways: watched live, a revived
+ghost whose player held down walked up onto the door cell, turned down there and went back into the house, where
+it stayed.
 
 Ghost against ghost: the step routine carries a check that would stop a ghost moving to within 8 px of another
 unless the distance is growing, but it is behind a flag at 0x801A40B4 that nothing in the program sets, so
@@ -54,36 +58,38 @@ ghosts pass through each other.
 
 ### The warp tunnel (0x8001E79C, and the tunnel timer in 0x8001EAF0; watched live)
 
-The maze row is 21 cells wide in the program (a one-cell border round the 19 x 21 maze), and the ends wrap, so
-there is in effect one hidden cell joining the two ends: the cell left of the first visible one is the cell right
-of the last. Measured live, centre of the last visible cell on one side to the centre of the last visible cell on
-the other:
+The maze row is 21 cells wide in the program (a one-cell border round the 19 x 21 maze), and the border cells at
+the row's two ends are one place: a mover on one border cell's centre, going on outwards, comes out on the other's.
+Watched live with a memory watch on the records, centre of the first cell in (cell 1) on one side to the centre of
+the first cell in (cell 19) on the other:
 
-- **Pac-Man: 32 frames.** Two cells at 16 frames per cell: when his next cell would be left of the border cell
-  he is placed on the far border cell at once, his progress kept.
-- **A ghost: 70 frames.** Two cells at 20 frames per cell (the x 1.25 tunnel factor) plus a 30-frame hold: on
-  reaching the border cell it gets a 60-frame timer and walks on out of sight; when the timer reaches 30 it is
-  set down on the far border cell's centre and walks in from there. (The earlier emulator timing of 70-71
-  frames was this rule.)
+- **Pac-Man: 33 frames.** 16 frames to the border cell's centre; the next frame he is on the far border cell's
+  centre, with no step that frame; 16 frames on to cell 19.
+- **A ghost: 70 frames.** On reaching the border cell's centre it gets a 60-frame timer (record +0x10) and walks
+  on out of sight, towards x = -8 px; when the timer reaches 30 it is set down on the far border cell's centre and
+  walks in from the next frame: 30 frames from border to border. The two cells either side take 20 frames each
+  (the x 1.25 tunnel factor). The tunnel factor is judged by the cell the ghost last left (cells 0-3 and 17-20):
+  leaving cell 4 towards the border is full speed, leaving cell 3 is slowed.
 
 ## Pellets, fruit and scoring (0x80014274 pellet pickup; 0x80014A54; the round loop 0x8001EAF0)
 
 | Rule | Value |
 | --- | --- |
-| Pellet | 10 points |
-| Power pellet | 100 points on top of the pellet's 10 (110 in all), and every ghost not in the eyes state turns frightened |
+| Pellet | 10 points, on the frame Pac-Man arrives on the cell's centre (watched: the score and the 17-frame window start on the arrival frame) |
+| Power pellet | 100 points on top of the pellet's 10 (110 in all), and every ghost not in the eyes state turns frightened. It keeps its heading (no turn round, watched on a player's ghost) and moves at fright speed from the next frame: the ghosts' records (0-3) have already moved in the frame Pac-Man's (4) eats it |
 | Frightened time | **600 frames** (10 s). The program also holds 840 frames (14 s) for a seat whose flag (0x80146F00) is clear, but every seat's flag is set at start-up and never cleared, so that branch never runs |
 | Blink | in the last 120 frames the frightened look toggles every 8 frames (bit 3 of the timer) |
-| Ghost eaten | Pac-Man gets the chain value and the ghost's owner loses it (not below 0); the chain starts at 200 on each power pellet and **doubles per ghost, capped at 1600**; everything freezes for **30 frames** after each one |
+| Ghost eaten | Pac-Man gets the chain value and the ghost's owner loses it (not below 0); the chain starts at 200 on each power pellet and **doubles per ghost, capped at 1600**; everything freezes after each one: the freeze word (0x801A40CC) is set to **30** on the contact frame, nothing moves for 29 frames, and everything moves again on the frame it reaches 0 (watched). A chain of three watched live: 200, 400, 800, the eaten ghosts' owners (at 0) staying at 0 |
 | Fruit | A timer starts each round at 1080 + 60 x (random 0-19) frames, i.e. 18-37 s. It is set when the round is laid out, held through the start jingle, and counts down through the 120-frame "Ready" (watched: 1,620 at set-up, 1,498 on Pac-Man's first step). When it reaches 480 the fruit appears in the middle of the maze (chime + line); at 0 it bursts (stars) and the timer restarts with a new random value, so a fruit shows **600-1740 frames (10-29 s) after the previous one went, for 480 frames (8 s)**, over and over |
 | Fruit taken | 400 points to whoever reaches it; a ghost's view radius goes to 200 px for 720 frames (12 s), easing at 1.3 px per frame (so about 77 frames to grow); a popup "400"; the stars burst (30-frame freeze) |
-| Maze cleared | popup 1600; Pac-Man gets **1600 if his score is still below the target**; if that puts him at or past the target the game ends, else a 240-frame (4 s) pause and a new round |
-| Catch | the catcher gets 1600 and Pac-Man loses 1600, not below 0; a 60-frame freeze, then phase 6 for 180 frames (the amber picture and message), then the exchange screen (below) |
+| Maze cleared | everything stops on the frame the last pellet is eaten; popup 1600; on the next frame Pac-Man gets **1600 if his score is still below the target**; if that puts him at or past the target the game ends, else a 240-frame (4 s) pause and the exchange screen, as after a catch: watched live, the screen's state went from 3 to 0 at bonus + 242, the screen's figure for Pac-Man counted the 1600 up at 10 a frame from bonus + 313 to + 472, the state went to 1 and 3 at + 535 and + 536 (the count's end and the 64-frame fade: the start jingle, with no Start to press, since the same player stays Pac-Man), the movers were set on their start cells at + 269 and the fruit timer began its count (Ready) at + 818 |
+| Catch | the catcher gets 1600 and Pac-Man loses 1600, not below 0; a 60-frame freeze, then phase 6 for 180 frames (the amber picture and message), then the exchange screen (below). Watched twice: the scores and the freeze word (60) change on the contact frame, the exchange state goes from 3 to 0 at contact + 242, and the exchange count starts 310 and 314 frames after contact, so the screen came up 250-254 frames after contact: 10-14 frames past the program's 240, varying from run to run (the screen loading) |
 | First Pac-Man | starts with 1600 |
 | Game end | when a score reaches the target the end line plays and the results follow |
 
 Contact is tested on the 3D positions (px units): **a squared distance below 4**, i.e. centres within 2 px, a
-quarter cell. The same 2 px rule wakes a grey stand-in that a coloured ghost touches (0x8001EAF0), and says
+quarter cell. Watched live, a catch and an eaten ghost both came with the centres exactly 2.0 px apart, so 2 px
+itself counts (the 3D positions carry the rounding). The same 2 px rule wakes a grey stand-in that a coloured ghost touches (0x8001EAF0), and says
 which ghost Pac-Man ran into. Ghosts in the eyes state and grey stand-ins cannot catch; a frightened ghost is
 eaten instead.
 
@@ -94,8 +100,10 @@ owner). A stand-in is a computer mover (routine 0x8001D330): grey, it wanders (0
 can, random turns at junctions); frightened, it flees (0x80019540: away from Pac-Man along the axis with the
 larger gap, never reversing); woken by a coloured ghost's touch it takes that colour and hunts
 (0x8001B60C: straight for Pac-Man's cell; in a two-player game the stand-in in slot 2 aims 28 px, 3.5 cells,
-ahead of him instead). Eyes follow a per-stage flow field home (0x80021DC0); on arrival the ghost is whole
-again: a seat's ghost in its colour, a stand-in grey.
+ahead of him instead). Eyes follow a per-stage flow field home (0x80021DC0) at 0.8 px a frame; on arrival the
+ghost is whole again: a seat's ghost in its colour, a stand-in grey. Watched live: the eyes stop on the home cell's
+centre, and the next frame the ghost is whole and heads up at 0.5 px a frame, its player's presses counting at once
+under the usual turning rules; left alone, it walks up to the wall above the door and stops there.
 
 The wake itself (in the round routine, beside the 2 px test) plays effect 0x1817 and starts the particle file's
 emitter 3 on the screen layer. Emitter 3 is a smoke puff: seven `mk_smoke` clouds thrown out at once on a circle,
@@ -181,8 +189,41 @@ recordings agree (silence through the exchange count).
 The start jingle plays first; when it ends (or after 360 frames at most) the round is in play but held: "Ready"
 sounds and the circles zoom in from 256 to 100 units at 1.3 a frame (120 frames). Then "Go", the siren starts
 and the movers set off. A catch: 60 frames of standstill, then 180 frames of the amber picture (phase 6), then
-the next scene. A cleared maze: 240 frames, then the next round. A score at or past the target ends play at
-once (the movers stop, the end line plays).
+the next scene. A cleared maze: phase 3 for 240 frames (its own amber picture, below), then the exchange screen
+counting the bonus, then the next round. A score at or past the target ends play at once (the movers stop, the end
+line plays).
+
+### The amber picture and its box (0x80015598, every frame)
+
+The phase word (0x801A40DC) is set to 6 for a catch (0x8001ECB0: with a 180-frame timer at 0x801A40D8 and the death
+sound 0x1801, 60 frames after contact) and to 3 for a cleared maze (0x8001F138: with a 240-frame timer, on the
+bonus's frame, after the clear jingle 0x280E is started and the particle file's emitter 0 is started on the screen
+layer at the layout's corner, its pointer kept at 0x801A408C). While it is 6 or 3, the backdrop pane `MES_back`'s
+alpha (the halfword 0x801A40C6, zeroed when a round is set up) climbs 5 a frame to 200, and on the frame it gets
+there the frame pane `MES_waku` shows with the box: for 6 the `NULL_got` group of `pac_game_mes.blo` (EXCELLENT, the
+catcher's icon and number), for 3 the `Cng_NULL` group (CONGRATULATIONS!, Pac-Man's icon and number). So the box
+comes 40 frames into the phase: 100 frames after contact, 40 after the clear's bonus (seen between bonus + 38 and
++ 46).
+
+The box wears one player's colours. A colour index comes from the table at 0x800EDD18 (row: the player count word
+0x801A30E0, column: the seat; rows `00 FF FF 01`, `00 01 FF 02`, `00 01 02 03`, so seat n is colour n with four
+players), and indexes three tables: 0x800EDDD4, the bright colours FF0000, 00FFFF, FF00FF, 00FF00 (the window's
+white); 0x800EDDE4, the dark ones 540000, 004060, 500050, 003D00 (the window's black, alpha 0, and its fill, alpha
+FF); 0x800EDDF4, the number's colour FF0000, 00FFFF, FF80FF, 00FF00 (P3's pink; the number picture's white, and its
+black with alpha 0). The number picture is `p1.bti`..`p4.bti` from a table of names; the layout's own colours are
+P1's in `NULL_got` and P4's in `Cng_NULL`.
+
+A cleared maze's stars are emitter 0: a box volume 420 units across, scaled 1.5 by 1.8, centred at (304, 174) in
+the 608 x 448 layout (so it spans the picture and as much again above it), 20 stars a frame for the first 10 frames
+and then 1.5 a frame for 400 frames, each living 90 frames; a gravity field pulls them down 1 unit a frame per frame
+and a random field pushes them every 20 frames, so a star is off the picture within about 30 frames. The picture
+(`pm_kira00`, 16 x 16, a quarter of a star mirrored both ways, its shape in the alpha) is drawn added onto the
+screen in the colour of the emitter's table: white for 4 frames out of every 11 and black (nothing) for 7, each star
+at its own random place in the cycle. Watched (`clear3`): about 30 stars at bonus + 17, about 10 at a time after.
+
+Watched live after a clear (`clear3`, stills 6-8 frames apart from the bonus B): the amber all but none at B + 17,
+full by B + 46 with the box up; the picture going to black from about B + 248 to B + 280 (about 8/255 a frame),
+black, then the exchange screen fading in from about B + 286 to B + 314; its count from B + 313.
 
 ## Exchange screen (0x80022EC8 the count and ready state, 0x8002386C after Start, 0x80026114 its entry)
 
@@ -213,6 +254,11 @@ and mirrored when the winner is to the right; message 588 x 37 at (26, 428), alp
 show and name a particular console.)
 Each circle wears its seat's colour, the loser's too; the loser's Pac-Man portrait is darkened to 0xA0. A catch
 that reaches the target counts the points across and goes to the results, with no icon, arrow or tune.
+After a cleared maze (no loser) the screen shows WINNER over Pac-Man's own circle and +1600 under his bar, counted
+the same way; no LOSER, arrow, message or effects, and no portrait darkened; the handheld icon fades in under his
+circle (its x + 12) at the ready state without sliding, and with nobody to press Start the screen leaves at once
+(the start jingle at the ready state, then the after-Start sequence from L 90). Its fade-in comes about 30 frames
+later than after a catch, just before the count (above).
 
 The effects (particle file `pacman_particle00.jpc`, emitters started at the circles' centres in the program's
 608 x 448 layout space): 14 and 15 are the same ray burst, 15 starting 45 frames later. Each burst puts 12 rays on a
@@ -281,6 +327,20 @@ streams in order (0 `pacmanBGM00`, 1 `Pac_Arr_Clear`, 2 `Pac_Opening_Comp`, 3 `p
 | Ready | stream 9, `pacmaniaBGM05` (4.05 s, looped), until Start |
 | Start | starting stream 0, the start jingle (4.6 s), stops the tune at once; the jingle runs under the hand-over |
 | Jingle's end | "Ready" (0x2827), the zoom-in, then "Go" (0x2828) and the siren |
+
+## Memory map (the words the parity rig watches, `tools/parity/rig/Locations.txt`)
+
+| Address | What |
+| --- | --- |
+| 0x80147AE0 + 0xA0 x slot | the movers' records (slot 4 is Pac-Man): +0 the cell left (x, y halfwords, px, signed: a ghost leaving through the tunnel heads for x = -8), +4 the target, +8 direction (0 left, 1 right, 2 up, 3 down, 0x80 none), moving flag, queued direction, +0xC progress (float px), +0x10 the tunnel timer (halfword), +0x12 frightened (1) or eyes (2), +0x9C turned this move |
+| 0x80123834 + 4 x slot | the scores the panel shows, by slot (Pac-Man's last); on the exchange screen the second word holds the figure being counted |
+| 0x801A40B8 | Pac-Man's score |
+| 0x801A40CC | the freeze counter (30 after an eaten ghost or the fruit, 60 after a catch) |
+| 0x801A40D0 | the chain value of the next ghost eaten |
+| 0x801A4114 | the fruit timer |
+| 0x801A3184 | the exchange screen's state byte |
+| 0x801A40A4 | a ghost's view radius (100 normally) |
+| 0x801A40DC, 0x801A40C6 | the round's phase word (6 a catch's amber picture, 3 a clear's) and the amber backdrop's alpha (halfword); read from the program, not yet watched |
 
 ## Open questions (being checked live)
 

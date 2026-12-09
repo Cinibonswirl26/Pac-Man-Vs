@@ -1,13 +1,14 @@
 /* Particle effects from the player's disc: a reader for the original's particle file (PROOT/Effect/*.jpc, the
- * "JPAC2-10" container) and a small simulator for the emitters the exchange screen uses, drawn flat on the TV
+ * "JPAC2-10" container) and a small simulator for the emitters the shared screen uses, drawn flat on the TV
  * picture. Nothing from the disc is kept in this project: the file is read at run time.
  *
  * The container: a header (version tag, resource count, texture count, texture table offset), then one record per
  * emitter (its id and a list of blocks), then the textures (TEX1: a name and a BTI picture). The blocks read here:
  *   BEM1  the emitter: its volume (shape, size, sweep, divisions), rates, start frame, particle life, velocities
- *   BSP1  the particle's look: shape, size, colours, how texture and colours combine, which texture
+ *   BSP1  the particle's look: shape, size, colours (and their tables over a particle's life), how texture and
+ *         colours combine, which texture
  *   ESP1  the particle's scale and alpha over its life, and its rotation
- *   FLD1  fields acting on the particles (the spin and gravity fields are simulated)
+ *   FLD1  fields acting on the particles (spin, gravity and random are simulated, with how each adds its pull)
  *   KFA1  key-framed curves over the emitter's life (only the emission rate is simulated)
  *   TDB1  the emitter's texture numbers
  * Anything else is listed in `unknown` and ignored. UMD: window.JPA in the browser, module.exports in Node. */
@@ -49,11 +50,29 @@
         } else if (t === 'BSP1') {
           const fl = u32(p + 8), rgba = q => [u8[q] / 255, u8[q + 1] / 255, u8[q + 2] / 255, u8[q + 3] / 255];
           const blend = u16(p + 0x18);
+          const cf = u8[p + 0x21], maxFrm = u16(p + 0x24);
+          // a colour table over a particle's life: keys of (frame, RGBA), straight lines between them, one entry a frame
+          const table = (on, at, n, still) => {
+            if (!on || !n) return null;
+            const keys = []; for (let k = 0; k < n; k++) keys.push([u16(p + at + 6 * k), rgba(p + at + 6 * k + 2)]);
+            const out = [];
+            for (let f = 0; f <= maxFrm; f++) {
+              let j = 0; while (j < keys.length - 1 && keys[j + 1][0] <= f) j++;
+              const a = keys[j], b = keys[Math.min(j + 1, keys.length - 1)], t = b[0] > a[0] ? Math.min(1, Math.max(0, (f - a[0]) / (b[0] - a[0]))) : 0;
+              out.push(a[1].map((v, c) => v + (b[1][c] - v) * t));
+            }
+            return out.length ? out : [still];
+          };
           res.bsp = {
             flags: fl, shape: SHAPE[fl & 15] || 'billboard', dirType: (fl >> 4) & 7, rotType: (fl >> 7) & 7,
             colorIn: (fl >> 15) & 7, alphaIn: (fl >> 18) & 1, size: [f32(p + 0x10), f32(p + 0x14)],
-            blend: { type: blend & 3, src: (blend >> 2) & 15, dst: (blend >> 6) & 15 }, texIdx: u8[p + 0x20], colorFlags: u8[p + 0x21],
-            prm: rgba(p + 0x26), env: rgba(p + 0x2A)
+            blend: { type: blend & 3, src: (blend >> 2) & 15, dst: (blend >> 6) & 15 }, texIdx: u8[p + 0x20], colorFlags: cf,
+            tileS: !!(fl & 0x2000000), tileT: !!(fl & 0x4000000),   // the picture twice across (or down), mirrored: a quarter star makes a whole one
+            prm: rgba(p + 0x26), env: rgba(p + 0x2A),
+            // the tables (flag 2 the primary colour, 8 the environment colour), how a particle runs through them
+            // (flags >> 4: 0 once, 1 round and round) and the random start each particle takes (its low bits)
+            prmAnm: table(cf & 2, u16(p + 0x0C), u8[p + 0x22], rgba(p + 0x26)), envAnm: table(cf & 8, u16(p + 0x0E), u8[p + 0x23], rgba(p + 0x2A)),
+            colorAnmType: (cf >> 4) & 7, colorAnmMax: maxFrm, colorLoopBits: u8[p + 0x2E] & 7
           };
         } else if (t === 'ESP1') {
           const fl = u32(p + 8);
@@ -65,7 +84,9 @@
           };
         } else if (t === 'FLD1') {
           const fl = u32(p + 8);
-          res.fields.push({ type: FIELD[fl & 15] || 'unknown', pos: [f32(p + 0x0C), f32(p + 0x10), f32(p + 0x14)], axis: [f32(p + 0x18), f32(p + 0x1C), f32(p + 0x20)], mag: f32(p + 0x24) });
+          // add: where the push goes (0 and 2 the field's speed, 1 the particle's own); cycle: how often (frames) a
+          // random field pushes again
+          res.fields.push({ type: FIELD[fl & 15] || 'unknown', add: (fl >> 8) & 3, pos: [f32(p + 0x0C), f32(p + 0x10), f32(p + 0x14)], axis: [f32(p + 0x18), f32(p + 0x1C), f32(p + 0x20)], mag: f32(p + 0x24), cycle: u8[p + 0x40] });
         } else if (t === 'KFA1') {
           const n = u8[p + 9], keys = [];
           for (let k = 0; k < n; k++) keys.push([f32(p + 0x0C + 16 * k), f32(p + 0x10 + 16 * k)]);   // time, value (then two slopes)
@@ -120,9 +141,10 @@
     let frame = 0, carry = 0, made = 0;
     const rateKey = res.keys.find(k => k.type === 0);
     function spawn() {
-      // where on the emitter's volume (circle, line, point; others are treated as a point)
+      // where on the emitter's volume (cube, circle, line, point; others are treated as a point)
       let pos = [0, 0, 0];
-      if (b.volume === 'circle') {
+      if (b.volume === 'cube') pos = [0, 1, 2].map(() => b.volSize * (rnd() - 0.5));   // anywhere in a box volSize across
+      else if (b.volume === 'circle') {
         const th = b.fixedInterval ? 2 * Math.PI * b.volSweep * (made % Math.max(1, b.div)) / Math.max(1, b.div) : 2 * Math.PI * b.volSweep * rnd();
         const d = b.volMinRad + (1 - b.volMinRad) * (b.fixedDensity ? Math.sqrt(rnd()) : rnd());
         pos = [b.volSize * d * Math.sin(th), 0, b.volSize * d * Math.cos(th)];
@@ -138,7 +160,8 @@
       pos = pos.map((v, i) => v * b.scl[i]);
       const e = res.esp;
       const part = { pos, vel, age: 0, life: Math.max(1, Math.round(b.life * (1 - b.lifeRndm * rnd()))),
-        scaleRnd: e ? 1 - e.scaleOutRndm * rnd() : 1, ang: 0, spin: 0 };
+        scaleRnd: e ? 1 - e.scaleOutRndm * rnd() : 1, ang: 0, spin: 0,
+        clrOff: res.bsp && (res.bsp.prmAnm || res.bsp.envAnm) ? Math.floor(rnd() * 256) & ((1 << res.bsp.colorLoopBits) - 1) : 0 };   // where it joins its colour tables
       // a flat (billboard) particle may start turned and keep turning; angles are in 65536ths of a turn
       if (e && e.rotate && res.bsp && res.bsp.shape === 'billboard') {
         part.ang = (e.rotAngle + e.rotAngleRndm * (rnd() - 0.5)) * 2 * Math.PI / 65536;
@@ -162,7 +185,16 @@
           const a = norm(f.axis), c = Math.cos(f.mag), s = Math.sin(f.mag), [x, y, z] = p.pos, d = a[0] * x + a[1] * y + a[2] * z;
           p.pos = [x * c + (a[1] * z - a[2] * y) * s + a[0] * d * (1 - c), y * c + (a[2] * x - a[0] * z) * s + a[1] * d * (1 - c), z * c + (a[0] * y - a[1] * x) * s + a[2] * d * (1 - c)];
         }
-        for (const f of res.fields) if (f.type === 'gravity') { const a = norm(f.axis); p.vel = p.vel.map((v, i) => v + a[i] * f.mag); }   // a steady pull
+        // gravity: a pull along its axis every frame, building up speed; random: a push in any direction when the
+        // particle starts and every `cycle` frames after. (Each field says where its push goes, `add`: the speed fields
+        // build up, or the particle's own speed; with one speed here they come to the same thing.) A cleared maze's
+        // stars fall this way, gone from the picture within about 30 frames, as on the original.
+        for (const f of res.fields) {
+          let v = null;
+          if (f.type === 'gravity') { const a = norm(f.axis); v = a.map(x => x * f.mag); }
+          else if (f.type === 'random' && (p.age === 0 || (f.cycle && p.age % f.cycle === 0))) v = [rnd() - 0.5, rnd() - 0.5, rnd() - 0.5].map(x => x * f.mag);
+          if (v) p.vel = p.vel.map((d, i) => d + v[i]);
+        }
         p.vel = p.vel.map(v => v * b.airResist);
         p.ang += p.spin;
         p.pos = p.pos.map((v, i) => v + p.vel[i]);
@@ -199,7 +231,13 @@
         const cx = px + (vx * hw * offX + ux * hh * offY), cy = py + (vy * hw * offX + uy * hh * offY);
         const P = (i, j) => [cx + vx * hw * i + ux * hh * j, cy + vy * hw * i + uy * hh * j];
         // the picture's top row at the quad's far end (for a ray: its bright end at the centre, as on the original)
-        out.push({ pts: [P(-1, 1), P(1, 1), P(1, -1), P(-1, -1)], alpha: a * s.prm[3] });
+        const q = { pts: [P(-1, 1), P(1, 1), P(1, -1), P(-1, -1)], alpha: a * s.prm[3] };
+        if (s.prmAnm || s.envAnm) {    // which entry of the colour tables it shows now (drawn with tinted(..., clr))
+          const n = s.colorAnmMax + 1;
+          q.clr = s.colorAnmType === 1 ? (p.age + p.clrOff) % n : Math.min(p.age, n - 1);
+          if (s.prmAnm) q.alpha = a * s.prmAnm[q.clr][3];
+        }
+        out.push(q);
       }
       return out;
     }
@@ -207,10 +245,12 @@
   }
 
   /** The texture an emitter draws with, its colours already combined the way the particle asks
-   *  (decoded is { w, h, rgba } from the picture decoder). Only the combinations these effects use are covered:
+   *  (decoded is { w, h, rgba } from the picture decoder; clr, an entry of the particle's colour tables, from a quad's
+   *  `clr`). Only the combinations these effects use are covered:
    *  1 = primary x texture, 3 = between the environment colour (dark) and the primary colour (bright). */
-  function tinted(decoded, bsp) {
-    const { w, h } = decoded, src = decoded.rgba, rgba = new Uint8Array(w * h * 4), P = bsp.prm, E = bsp.env;
+  function tinted(decoded, bsp, clr) {
+    const { w, h } = decoded, src = decoded.rgba, rgba = new Uint8Array(w * h * 4);
+    const P = clr != null && bsp.prmAnm ? bsp.prmAnm[clr] : bsp.prm, E = clr != null && bsp.envAnm ? bsp.envAnm[clr] : bsp.env;
     for (let i = 0; i < w * h; i++) {
       const t = src[4 * i] / 255;
       for (let c = 0; c < 3; c++) rgba[4 * i + c] = 255 * (bsp.colorIn === 3 ? E[c] + (P[c] - E[c]) * t : bsp.colorIn === 1 ? P[c] * t : bsp.colorIn === 0 ? t : P[c]);

@@ -33,13 +33,13 @@
     frightSpeed: 8 / 21 * FPS / CELL,
     greySpeed: 8 / 24 * FPS / CELL,
     eyeSpeed: 8 / 10 * FPS / CELL,
-    // The warp tunnel (a row open at both edges) carries on out of sight through one hidden cell, the same cell seen
-    // from either end. A ghost is slowed on the three visible cells at each end and the hidden one (the original keeps
-    // the maze with a one-cell border and tests x < 32 and x > 128 px on its 21-wide row) by the factor below, and is
-    // held for 30 frames when it reaches the hidden cell's centre (the original walks it on out of sight for 30
-    // frames and then sets it down there). Watched live: a ghost takes 70 frames from the last visible cell's centre
-    // on one side to the last visible cell's centre on the other, Pac-Man 32.
-    tunnelSlow: 1 / 1.25, tunnelEnd: 3, tunnelHidden: 1, tunnelHold: 30 / FPS,
+    // The warp tunnel (a row open at both edges): the maze's border cells at the row's two ends are one place
+    // (SPEC.md). Pac-Man on one border cell's centre is on the other's the next frame; a ghost walks on out of sight
+    // and is set down on the far border cell's centre 30 frames after leaving the near one. A ghost is slowed by the
+    // factor below while the cell it last left is one of the four at either end, border included (the original tests
+    // x < 32 and x > 128 px on its 21-wide row). Watched live, centre of the first cell in to centre of the first cell
+    // in on the other side: Pac-Man 33 frames, a ghost 70.
+    tunnelSlow: 1 / 1.25, tunnelEnd: 4, tunnelHold: 30 / FPS,
     frightTime: 600 / FPS, frightFlash: 120 / FPS,   // 600 frames; the frightened look blinks through the last 120
     eatFreeze: 30 / FPS,                  // everything stands still for 30 frames after a ghost is eaten
     // Pac-Man's trail: the original's particle emitter 23 (pm_track01, drawn as a stripe in his player's colour), moved
@@ -113,17 +113,20 @@
     x = ((x % W) + W) % W;
     const c = ROWS[y][x];
     if (c === '#' || c === '=') return true;
-    if (c === 'D') return who !== 'eyes';      // the door: only eaten ghosts (eyes) pass freely, ghosts use it one way only (see canGo)
+    if (c === 'D') return who !== 'eyes';      // the door: in the computer players' maps only eyes pass it (ghosts' moves: see canGo)
     return false;
   }
   // house interior is ghost-only
   function inHouse(x, y) { return x >= HOUSE.x0 && x <= HOUSE.x1 && y >= HOUSE.y0 && y <= HOUSE.y1; }
   function blocked(x, y, who) { return wallAt(x, y, who) || ((who === 'pac' || who === 'ghost') && inHouse(x, y)); }
   const cellAt = (x, y) => (y < 0 || y >= H) ? '#' : ROWS[y][((x % W) + W) % W];
-  // rows open at both edges wrap round through the hidden tunnel stretch; positions W..W+tunnelHidden are out of sight
+  // rows open at both edges join their two border cells (see tunnelHold); a ghost on its way through is out of sight at
+  // x = W + 0.5 (renderers skip anything at x >= W)
   const TROW = ROWS.map(r => !/[#=]/.test(r[0]) && !/[#=]/.test(r[W - 1]));
-  const ringOf = y => W + (TROW[Math.floor(y)] ? CFG.tunnelHidden : 0);
-  const inTunnel = e => TROW[Math.floor(e.y)] && (Math.floor(e.x) < CFG.tunnelEnd || Math.floor(e.x) >= W - CFG.tunnelEnd);
+  const ringOf = () => W;
+  // the cell a mover last left (or stands on): the original's record keeps it, and its tunnel test reads it
+  const cellLeft = e => DIRS[e.dir][0] > 0 ? Math.floor(e.x - 0.5 + 1e-9) : DIRS[e.dir][0] < 0 ? Math.ceil(e.x - 0.5 - 1e-9) : Math.floor(e.x);
+  const inTunnel = e => TROW[Math.floor(e.y)] && (cellLeft(e) < CFG.tunnelEnd || cellLeft(e) >= W - CFG.tunnelEnd);
 
   /** Start a round. `scores` (4 numbers) is kept and updated in place, so points carry over between rounds. */
   function newRound(scores, pacPlayer, opts) {
@@ -145,7 +148,7 @@
       // opts.players[i]: the seat playing ghost slot i (kept across rounds by the match); without it, seat order
       gp: opts.players ? opts.players.slice() : null,
       scores: scores || [0, 0, 0, 0], roundScores: [0, 0, 0, 0],
-      pacPlayer, tick: 0, catcher: -1, steal: 0, winner: -1, time: 0,
+      pacPlayer, tick: 0, catcher: -1, steal: 0, bonus: 0, winner: -1, time: 0,
       eaten: 0, fruitTimer: fruitGap(opts.rng || Math.random), fruit: null, freeze: 0, trail: [], trailLast: -1
     }, ARR ? { big: new Uint8Array(W * H), pot: 0, rng: opts.rng || Math.random, padsUsed: new Uint8Array(PADS.length) } : {});
   }
@@ -178,14 +181,11 @@
   function canGo(e, dir, who) {
     const cx = Math.floor(e.x), cy = Math.floor(e.y), nx = cx + DIRS[dir][0], ny = cy + DIRS[dir][1];
     if (who !== 'ghost') return !blocked(nx, ny, who);
-    // A ghost that is not eaten may only leave the house: from inside it goes up through the door and out,
-    // and it can never come back in or step down through the door.
+    // The door (code 17) is open to every record but Pac-Man's (SPEC.md), both ways: watched live, a revived ghost
+    // whose player held down walked up onto the door cell, turned down there and went back into the house. The
+    // computer ghosts' maps (blocked) still leave the house out, so they never choose to go in.
     const c = cellAt(nx, ny);
-    if (c === '#' || c === '=') return false;
-    if (c === 'D') return dir === 0 && inHouse(cx, cy);
-    if (inHouse(nx, ny)) return inHouse(cx, cy);
-    if (cellAt(cx, cy) === 'D') return dir === 0;
-    return true;
+    return c !== '#' && c !== '=';
   }
 
   // Tile-centre movement, as the original's turning and step routines (SPEC.md, "Movement"): a mover goes centre to
@@ -196,8 +196,9 @@
   // (so not in the second half of a move). Only one change per move: after one, the next waits for the next centre.
   // Eaten ghosts' eyes steer themselves ('eyes': the original runs them on a routine of their own) and turn at will.
   const LATE = 3 / CELL;
-  function step(e, speed, dt, who) {
-    let rem = speed * dt;
+  let CLOCK = 0;   // the round's time (s) at the start of this update: the original's frames fall on whole multiples of 1/FPS
+  function step(e, speed, dt, who, stop) {
+    const all = speed * dt; let rem = all;
     let guard = 8;
     const rules = who !== 'eyes';
     while (rem > 1e-9 && guard-- > 0) {
@@ -206,8 +207,16 @@
       let ahead = (cx - e.x) * dx + (cy - e.y) * dy;
       if (Math.abs(ahead) <= 1e-9 && !e.driftAx) {
         e.x = cx; e.y = cy; ahead = 0;
+        if (stop && stop(e)) return;                                       // eyes stop on the home cell's centre
         if (e.want !== e.dir && !(rules && e.lock) && canGo(e, e.want, who)) { e.dir = e.want; dx = DIRS[e.dir][0]; dy = DIRS[e.dir][1]; if (rules) e.lock = 1; }
         if (!canGo(e, e.dir, who)) return;
+        if (TROW[Math.floor(e.y)] && ((dx < 0 && cx === 0.5) || (dx > 0 && cx === W - 0.5))) {
+          // out through the tunnel: the far border cell is the same place. A ghost walks on out of sight first (update()
+          // holds it); Pac-Man (and eyes) come out there the next frame, and that frame takes no step
+          const far = dx < 0 ? W - 0.5 : 0.5;
+          if (who === 'ghost') { e.tunnelTo = far; return; }
+          e.x = far; rem -= speed / FPS; continue;
+        }
       } else if (!rules) {
         if (e.want === OPP[e.dir] && !EYES) { e.dir = e.want; continue; }   // with the original's table, eyes turn only on a centre
       } else if (e.want !== e.dir && !e.lock && !e.driftAx && ahead < 0 && -ahead <= LATE + 1e-9 && canGo(e, e.want, who)) {
@@ -230,15 +239,26 @@
         e.x = Math.floor(e.x + 1e-7) + 0.5; e.y = Math.floor(e.y + 1e-7) + 0.5;
         if (dx < 0 || dy < 0) { e.x = Math.round(e.x - 0.5) + 0.5; e.y = Math.round(e.y - 0.5) + 0.5; }
         e.driftAx = null; e.lock = e.lock === 2 ? 1 : 0;
+        // The original moves once a frame and snaps onto the centre on arriving, dropping the rest of that frame's step
+        // (watched live: a ghost slowed to fright speed half way along a cell reached the centre with a short step).
+        // So a move starts on a frame: wait for the next one. Whole-frame speeds land on frames and lose nothing.
+        if (!e.dash && speed > 0) {
+          const f = (CLOCK + (all - rem) / speed) * FPS, wait = Math.ceil(f - 1e-4) - f;
+          if (wait > 0) { rem -= wait / FPS * speed; if (rem <= 1e-9) return; }
+        }
       }
     }
   }
 
+  // straight-line distance on the maze, as the original measures between its 3D positions (nothing wraps round the
+  // tunnel); a ghost out of sight in the tunnel is nowhere near anything
   function dist(a, b) {
-    const ring = W + CFG.tunnelHidden;
-    let dx = Math.abs(a.x - b.x); if (dx > ring / 2) dx = ring - dx;
-    return Math.hypot(dx, a.y - b.y);
+    if (a.x >= W || b.x >= W) return Infinity;
+    return Math.hypot(a.x - b.x, a.y - b.y);
   }
+  // The original's contact test: a squared distance below 4 px^2 on its 3D positions, which in its arithmetic takes
+  // centres exactly 2 px apart too (watched live: a catch and an eaten ghost both came at exactly 2.0 px)
+  const touching = (a, b) => dist(a, b) <= CFG.catchDist + 1e-9;
 
   // ---------- Arrangement pads (no-ops on a plain maze) ----------
   const atCentreOf = e => Math.abs(e.x - Math.floor(e.x) - 0.5) < 1e-6 && Math.abs(e.y - Math.floor(e.y) - 0.5) < 1e-6;
@@ -296,7 +316,7 @@
     const vx = e.x - e.px, vy = e.y - e.py, l2 = vx * vx + vy * vy;
     if (!l2) return false;
     const t = Math.max(0, Math.min(1, ((b.x - e.px) * vx + (b.y - e.py) * vy) / l2));
-    return Math.hypot(b.x - (e.px + t * vx), b.y - (e.py + t * vy)) < CFG.catchDist;
+    return Math.hypot(b.x - (e.px + t * vx), b.y - (e.py + t * vy)) <= CFG.catchDist + 1e-9;
   }
   /** Airborne: along the line between the pads; on landing face the longest open run. */
   function flyStep(s, e, who, dt) {
@@ -404,9 +424,13 @@
     if (s.scores[player] >= s.target && !s.over) { s.over = true; s.overReason = 'won'; s.winner = player; }
   }
 
-  /** Pac-Man (or his clone) eats what is on the cell under him. Returns true if the round ended. */
+  /** Pac-Man (or his clone) eats what is on the cell under him once he has reached its centre (the original eats on
+   *  arriving at a cell, watched live: the score and the slowdown start on the arrival frame). Returns true if the
+   *  round ended. */
   function eatCell(s, e) {
-    if (e.x >= W) return false;                 // nothing to eat in the hidden part of the tunnel
+    if (e.x >= W) return false;
+    const cx = Math.floor(e.x) + 0.5, cy = Math.floor(e.y) + 0.5;
+    if ((cx - e.x) * DIRS[e.dir][0] + (cy - e.y) * DIRS[e.dir][1] > 1e-9) return false;   // still short of the centre
     const pi = Math.floor(e.y) * W + Math.floor(e.x), real = e === s.pac;
     if (ARR && s.big[pi]) {                     // a big pellet dropped by a ghost: a dot like the rest, worth more, and slow to chew
       s.big[pi] = 0; s.left--; s.eaten++; s.events.push('bigpellet'); award(s, s.pacPlayer, CFG.bigPts);
@@ -421,17 +445,25 @@
     s.events.push(power ? 'power' : 'pellet');
     if (power) {
       s.frightLeft = CFG.frightTime; s.chain = 0;
-      s.ghosts.forEach(g => { if (g.mode === 'normal') { g.mode = 'fright'; g.dir = g.want = OPP[g.dir]; g.lock = 0; g.driftAx = null; } });   // grey stand-ins too: they turn round at once
+      // grey stand-ins too; each keeps its heading (watched live: a player's ghost carried on the same way, at fright
+      // speed from the next frame: the ghosts had already moved in the frame Pac-Man ate it)
+      s.ghosts.forEach(g => { if (g.mode === 'normal') { g.mode = 'fright'; g.frightAt = s.tick; } });
     }
     award(s, s.pacPlayer, power ? CFG.powerPts : CFG.pelletPts);
     if (s.over) return true;
     if (s.left <= 0) return clearRound(s);
     return false;
   }
-  /** The last dot is gone: the bonus if Pac-Man is still below the target, and the round is over. */
+  /** The last dot is gone: nothing moves any more, and on the next frame comes the bonus, if Pac-Man is still below
+   *  the target, and the end of the round (watched live: the bonus a frame after the last pellet's 10 points). */
   function clearRound(s) {
-    if (s.scores[s.pacPlayer] < s.target) award(s, s.pacPlayer, CFG.clearBonus);
-    s.over = true; s.overReason = s.winner >= 0 ? 'won' : 'cleared'; return true;
+    if (!s.over) s.clearing = true;
+    return true;
+  }
+  function clearBonus(s) {
+    s.clearing = false;
+    if (s.scores[s.pacPlayer] < s.target) { s.bonus = CFG.clearBonus; award(s, s.pacPlayer, CFG.clearBonus); }
+    s.over = true; s.overReason = s.winner >= 0 ? 'won' : 'cleared';
   }
   /** A frightened ghost is eaten: Pac-Man gains the chain points and the owner loses them (measured on the disc). */
   function eatGhost(s, i) {
@@ -457,12 +489,17 @@
   function update(s, inputs, dt) {
     if (s.over) return;
     dt = dt || CFG.tick;
-    s.tick++; s.time += dt; s.events.length = 0;
+    CLOCK = s.time; s.tick++; s.time += dt; s.events.length = 0;
+    if (s.clearing) { clearBonus(s); return; }
     if (s.freeze > 0) {                                        // the standstill after a ghost or the fruit is eaten: the clocks run, nobody moves
+      // the original sets its counter to 30 on the contact frame and everything moves again on the frame it reaches 0:
+      // 29 still frames (watched live)
       s.freeze = Math.max(0, s.freeze - dt);
-      if (s.frightLeft > 0) s.frightLeft = Math.max(0, s.frightLeft - dt);
-      fruitClock(s, dt);                                        // the program counts the fruit timer down outside the freeze
-      return;
+      if (s.freeze > 1e-9) {
+        if (s.frightLeft > 0) s.frightLeft = Math.max(0, s.frightLeft - dt);
+        fruitClock(s, dt);                                      // the program counts the fruit timer down outside the freeze
+        return;
+      }
     }
     if (ARR) tickEffects(s, dt);
 
@@ -484,7 +521,7 @@
     if (!s.pac.air && eatCell(s, s.pac)) return;
     if (ARR) { moveClone(s.pac); if (s.pac.clone && eatCell(s, s.pac.clone)) return; }
     fruitClock(s, dt);
-    if (s.fruit && !s.pac.air && dist(s.pac, s.fruit) < CFG.catchDist && takeItem(s, -1)) return;   // the 2 px contact, as for everything
+    if (s.fruit && !s.pac.air && touching(s.pac, s.fruit) && takeItem(s, -1)) return;   // the 2 px contact, as for everything
     if (s.frightLeft > 0) {
       s.frightLeft -= dt;
       if (s.frightLeft <= 0) { s.frightLeft = 0; s.ghosts.forEach(g => { if (g.mode === 'fright') g.mode = 'normal'; }); }
@@ -495,15 +532,18 @@
       const g = s.ghosts[i];
       if (g.sightLeft > 0) g.sightLeft = Math.max(0, g.sightLeft - dt);
       if (g.mode === 'eyes') {
-        // An eaten ghost flies back to the house by itself (nobody steers it), then plays again from inside.
-        g.want = eyeWant(g);
-        step(g, CFG.eyeSpeed, dt, 'eyes');
-        const home = EYES ? eyeCode(Math.floor(g.x), Math.floor(g.y)) === 5 : Math.floor(g.x) === DOOR[0] && Math.floor(g.y) === HOUSE.y0;
-        if (home && Math.hypot(g.x - (Math.floor(g.x) + 0.5), g.y - (Math.floor(g.y) + 0.5)) < 0.3) {
-          g.mode = 'normal'; g.dir = g.want = 0; s.events.push('respawn');
+        // An eaten ghost flies back to the house by itself (nobody steers it), then plays again. Watched live: the eyes
+        // stop on the centre of the home cell, and from the next frame the ghost is whole and heads up at ghost speed,
+        // its player's presses counting at once under the usual turning rules (held down, it turned back on the door
+        // cell and stayed in the house; left alone, it walked up to the wall above the door and stopped).
+        if (eyesHome(g) && atCentreOf(g)) {
+          g.mode = 'normal'; g.dir = g.want = 0; g.still = false; g.lock = 0; g.driftAx = null; s.events.push('respawn');
+        } else {
+          g.want = eyeWant(g);
+          step(g, CFG.eyeSpeed, dt, 'eyes', eyesHome);
+          if (s.fruit && !g.standin && touching(g, s.fruit) && takeItem(s, i)) return;   // eyes take the fruit too (the program tests the slot only)
+          continue;
         }
-        if (s.fruit && !g.standin && dist(g, s.fruit) < CFG.catchDist && takeItem(s, i)) return;   // eyes take the fruit too (the program tests the slot only)
-        continue;
       }
       if (g.air) { flyStep(s, g, 'ghost', dt); if (ARR) moveClone(g); continue; }          // in the air: out of play until it lands
       if (g.stun > 0) { g.stun = Math.max(0, g.stun - dt); continue; }   // knocked dizzy by a dash: cannot move, catch or take anything
@@ -519,16 +559,20 @@
       if (g.dashLeft > 0 && pressed && !g.dash && !(g.dashCool > 0)) {     // the red capsule's dash, on the button: fired the way it faces, then a cooldown
         g.dash = CFG.dashMult; g.turned = false; g.dashCool = CFG.dashCool; s.events.push('dash');
       }
-      if (g.hold > 0) { g.hold = Math.max(0, g.hold - dt); continue; }   // set down on the tunnel's hidden cell after the hold
-      if (!g.still) moveEnt(s, g, (g.mode === 'fright' ? CFG.frightSpeed : g.grey ? CFG.greySpeed : CFG.ghostSpeed) * (inTunnel(g) ? CFG.tunnelSlow : 1), dt, 'ghost');
-      if (Math.floor(g.x) === W) { if (!g.held) { g.x = W + 0.5; g.hold = CFG.tunnelHold; g.held = true; } } else g.held = false;
+      if (g.hold > 0) {                                                   // out of sight in the tunnel
+        g.hold -= dt;
+        if (g.hold <= 1e-9) { g.hold = 0; g.x = g.tunnelTo; g.tunnelTo = null; }   // set down on the far border cell's centre; it walks in from the next frame
+        continue;
+      }
+      if (!g.still) moveEnt(s, g, (g.mode === 'fright' && g.frightAt !== s.tick ? CFG.frightSpeed : g.grey ? CFG.greySpeed : CFG.ghostSpeed) * (inTunnel(g) ? CFG.tunnelSlow : 1), dt, 'ghost');
+      if (g.tunnelTo != null && g.x < W) { g.x = W + 0.5; g.hold = CFG.tunnelHold - dt; }   // this frame is the first of the 30
       padCheck(s, g, 'ghost');
       if (ARR) { moveClone(g); if (g.dropLeft > 0) dropBig(s, g); }
       if ((g.grey && g.mode !== 'fright') || g.air) continue;   // a grey stand-in takes no part: no fruit, Pac-Man passes through it; frightened, it can be eaten
       if (s.pac.air) continue;                    // nobody touches Pac-Man while he is in the air
       // any ghost seat that is not a stand-in's, even woken, and even as eyes going home (the program tests the slot only)
-      if (s.fruit && !g.standin && !g.grey && dist(g, s.fruit) < CFG.catchDist && takeItem(s, i)) return;
-      if (dist(g, s.pac) < CFG.catchDist || (ARR && (sweptHit(s.pac, g) || sweptHit(g, s.pac)))) {
+      if (s.fruit && !g.standin && !g.grey && touching(g, s.fruit) && takeItem(s, i)) return;
+      if (touching(g, s.pac) || (ARR && (sweptHit(s.pac, g) || sweptHit(g, s.pac)))) {
         if (g.mode === 'fright') { if (eatGhost(s, i)) return; }
         else if (g.mode === 'normal' && s.pac.dash) { g.stun = CFG.stunTime; s.events.push('stun'); }   // a dashing Pac-Man knocks a ghost aside and leaves it dizzy
         else if (g.mode === 'normal') { catchPac(s, i); return; }
@@ -540,11 +584,11 @@
       for (let i = 0; i < s.ghosts.length; i++) {
         const g = s.ghosts[i];
         if (g.grey || g.mode === 'eyes' || outOfPlay(g)) continue;
-        if (s.pac.clone && dist(g, s.pac.clone) < CFG.catchDist) {
+        if (s.pac.clone && touching(g, s.pac.clone)) {
           if (g.mode === 'fright') { if (eatGhost(s, i)) return; }
           else { s.pac.clone = null; s.events.push('clonegone'); }
         }
-        if (g.clone && dist(g.clone, s.pac) < CFG.catchDist) {
+        if (g.clone && touching(g.clone, s.pac)) {
           if (g.mode === 'fright') { g.clone = null; s.events.push('eatghost'); award(s, s.pacPlayer, CFG.ghostChain[Math.min(s.chain, CFG.ghostChain.length - 1)]); s.chain++; if (s.over) return; }
           else { catchPac(s, i); return; }
         }
@@ -555,7 +599,7 @@
       if (!a.grey || a.mode !== 'normal' || a.air) continue;
       for (let j = 0; j < s.ghosts.length; j++) {
         const b = s.ghosts[j];
-        if (b === a || b.grey || b.mode !== 'normal' || b.air || dist(a, b) >= CFG.catchDist) continue;
+        if (b === a || b.grey || b.mode !== 'normal' || b.air || !touching(a, b)) continue;
         a.grey = false; a.claim = b.standin && b.claim >= 0 ? b.claim : j; s.events.push('claim');   // woken by slot j (or by whatever woke j)
         break;
       }
@@ -572,6 +616,7 @@
   const EYE_DIR = [-1, 0, 2, 3, 1, -1];   // table code -> DIRS index: 1 up, 2 down, 3 left, 4 right
   const EYES = typeof maze.eyes === 'string' ? unpackEyes(maze.eyes, W * H) : null;
   const eyeCode = (x, y) => EYES && y >= 0 && y < H ? EYES[y * W + ((x % W) + W) % W] : 0;
+  const eyesHome = g => EYES ? eyeCode(Math.floor(g.x), Math.floor(g.y)) === 5 : Math.floor(g.x) === DOOR[0] && Math.floor(g.y) === HOUSE.y0;
   function eyeWant(g) {
     if (EYES) {   // the arrow of the centre it stands on or reaches next (taken there by step, which never turns eyes back between centres)
       const cx = Math.floor(g.x), cy = Math.floor(g.y), dx = DIRS[g.dir][0], dy = DIRS[g.dir][1];
@@ -617,7 +662,7 @@
     const out = {
       tick: s.tick, target: s.target, frightLeft: Math.round(s.frightLeft * 100) / 100, left: s.left, eaten: s.eaten, over: s.over, why: s.overReason,
       pacPlayer: s.pacPlayer, gp: s.gp, scores: s.scores.slice(), rs: s.roundScores.slice(), me: gi, ev: s.events.slice(),
-      catcher: s.catcher, steal: s.steal, winner: s.winner, sight, boost: gi >= 0 ? me.sightLeft : 0, fruitUp: !!s.fruit,
+      catcher: s.catcher, steal: s.steal, bonus: s.bonus, winner: s.winner, sight, boost: gi >= 0 ? me.sightLeft : 0, fruitUp: !!s.fruit,
       fruit: s.fruit && vis(s.fruit) ? { x: s.fruit.x, y: s.fruit.y } : null,
       pac: vis(s.pac) ? q(s.pac) : null,
       // the trail Pac-Man leaves: [x, y, age in seconds]; ghosts only see the parts inside a circle of sight

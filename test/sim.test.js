@@ -167,21 +167,27 @@ ok(near(S.CFG.frightSpeed / S.CFG.pacSpeed, 16 / 21, 1e-9) && near(S.CFG.eyeSpee
   let out = false; for (let k = 0; k < 30 * 6 && !s.over; k++) { S.update(s, { pac: null, ghosts: [0, null, null] }, 1 / 30); if (Math.floor(g.y) <= S.maze.exit[1]) { out = true; break; } }
   ok(out, 'the revived ghost can steer out through the door');
 }
-// 12. Ghosts that are not eaten never go into the house or down through the door
+// 12. The door is open to ghosts both ways, closed to Pac-Man (watched live: a revived ghost held down turned back
+//     on the door cell into the house); the computer ghosts never choose to go in
 {
-  let bad = 0; const H = S.maze.house, inH = (x, y) => x >= H.x0 && x <= H.x1 && y >= H.y0 && y <= H.y1;
+  let bad = 0, pacIn = 0; const H = S.maze.house, inH = (x, y) => x >= H.x0 && x <= H.x1 && y >= H.y0 && y <= H.y1;
+  const atDoor = (x, y) => x === S.maze.door[0] && y === S.maze.door[1];
   for (let seed = 0; seed < 4; seed++) {
-    const rng = S.mulberry(seed + 1), s = S.newRound([1600, 0, 0, 0], 0);
+    const rng = S.mulberry(seed + 1), s = S.newRound([1600, 0, 0, 0], 0, { rng: S.mulberry(seed + 11) });
     for (let t = 0; t < 30 * 40 && !s.over; t++) {
-      S.update(s, { pac: Math.floor(rng() * 4), ghosts: [0, 1, 2].map(() => (rng() < 0.2 ? Math.floor(rng() * 4) : null)) }, 1 / 30);
+      S.update(s, { pac: Math.floor(rng() * 4), ghosts: [0, 1, 2].map(i => S.cpuGhost(s, i, rng, 1)) }, 1 / 30);
       for (const g of s.ghosts) if (g.mode !== 'eyes' && inH(Math.floor(g.x), Math.floor(g.y))) bad++;
+      const px = Math.floor(s.pac.x), py = Math.floor(s.pac.y); if (inH(px, py) || atDoor(px, py)) pacIn++;
     }
   }
-  ok(bad === 0, bad + ' ticks with a ghost that was not eaten inside the house');
-  const s = S.newRound([1600, 0, 0, 0], 0), g = s.ghosts[2];            // on the cell above the door, pushed down
-  Object.assign(g, { x: S.maze.exit[0] + 0.5, y: S.maze.exit[1] + 0.5, dir: 2, want: 2 });
+  ok(bad === 0, bad + ' ticks with a computer ghost that was not eaten inside the house');
+  ok(pacIn === 0, pacIn + ' ticks with Pac-Man in the house or the door');
+  const s = S.newRound([1600, 0, 0, 0], 0, { rng: S.mulberry(3) }), g = s.ghosts[2];   // on the cell above the door, pushed down
+  Object.assign(g, { x: S.maze.exit[0] + 0.5, y: S.maze.exit[1] + 0.5, dir: 2, want: 2, still: false });
   for (let t = 0; t < 60; t++) S.update(s, { pac: null, ghosts: [null, null, 2] }, 1 / 30);
-  ok(Math.floor(g.y) <= S.maze.exit[1], 'a ghost cannot step down through the door');
+  ok(inH(Math.floor(g.x), Math.floor(g.y)), 'a player\'s ghost pushed down walks in through the door');
+  for (let t = 0; t < 60; t++) S.update(s, { pac: null, ghosts: [null, null, 0] }, 1 / 30);
+  ok(Math.floor(g.y) <= S.maze.exit[1], 'and pushed up it walks out again');
 }
 // 13. Pac-Man's trail: recent positions, newest last, ghosts only see the part inside their circles
 {
@@ -198,8 +204,10 @@ ok(near(S.CFG.frightSpeed / S.CFG.pacSpeed, 16 / 21, 1e-9) && near(S.CFG.eyeSpee
 // 10. Clearing every pellet gives Pac-Man 1600
 {
   const s = S.newRound([1600, 0, 0, 0], 0, { target: 1e9 }); s.pellets.fill(0); const k = S.ROWS.join('').indexOf('.');
-  s.pellets[k] = 1; s.left = 1; s.pac.x = (k % S.W) + 0.5; s.pac.y = Math.floor(k / S.W) + 0.5; const b = s.scores[0]; S.update(s, idle);
-  ok(s.over && s.overReason === 'cleared' && s.scores[0] === b + 10 + 1600, 'clearing the maze: +1600 bonus');
+  s.pellets[k] = 1; s.left = 1; s.pac.x = (k % S.W) + 0.5; s.pac.y = Math.floor(k / S.W) + 0.5; const b = s.scores[0]; S.update(s, idle, 1 / 59.94);
+  ok(!s.over && s.scores[0] === b + 10, 'the last pellet: its 10 points, the round not over yet');
+  S.update(s, idle, 1 / 59.94);
+  ok(s.over && s.overReason === 'cleared' && s.scores[0] === b + 10 + 1600, 'clearing the maze: +1600 bonus on the next frame (watched live)');
 }
 {
   const s = S.newRound([1600, 0, 0, 0], 0), gp = (S.playerOfGhost ? 1 : 1);
@@ -228,7 +236,7 @@ ok(near(S.CFG.frightSpeed / S.CFG.pacSpeed, 16 / 21, 1e-9) && near(S.CFG.eyeSpee
   ok(s2.ghosts[0].mode === 'eyes' && s2.ghosts[0].grey && S.colorOf(s2, 0) === -1, 'eaten, a woken stand-in goes back to grey');
   const s3 = S.newRound([1600, 0, 0, 0], 0, { standin: [true, true, false] });
   s3.pellets.fill(0); s3.pellets[(s3.pac.y | 0) * S.W + ((s3.pac.x | 0) + 1)] = 2; s3.left = 5;
-  s3.pac.x += 0.9; S.update(s3, idle);
+  s3.pac.x += 1; S.update(s3, idle);   // on the cell's centre: the original eats on arriving there
   ok(s3.frightLeft > 0, 'the power pellet was eaten');
   ok(s3.ghosts[0].mode === 'fright' && s3.ghosts[0].grey, 'a power pellet frightens a grey ghost too');
   // a frightened grey ghost can be eaten: Pac-Man gets the chain points, nobody is charged, and it comes back grey
@@ -278,26 +286,32 @@ ok(near(S.CFG.frightSpeed / S.CFG.pacSpeed, 16 / 21, 1e-9) && near(S.CFG.eyeSpee
   ok(eaten >= 4 && lost > 0 && Math.abs(lost - expect) < 0.06, `pellets slow Pac-Man to 16/17: ate ${eaten}, ${lost.toFixed(3)} cells behind a cleared run (expected ${expect.toFixed(3)})`);
 }
 {
-  // The warp tunnel: ghosts (grey too) slow to three quarters near the edges and cross a hidden stretch out of sight; Pac-Man keeps his speed
-  const LEFT = S.DIRS.findIndex(d => d[0] === -1), idle = { pac: null, ghosts: [null, null, null] };
+  // The warp tunnel (watched live on the original, SPEC.md): the two border cells are one place. Centre of the first
+  // cell in to the centre of the first cell in on the other side: Pac-Man 33 frames (16 + the frame of the jump + 16),
+  // a ghost 70 (20 frames a cell on the slowed stretch, 30 out of sight between the border cells, 20); grey slower still.
+  const LEFT = S.DIRS.findIndex(d => d[0] === -1), F = 1 / 59.94;
   const row = S.ROWS.findIndex(r => !/[#=]/.test(r[0]) && !/[#=]/.test(r[S.W - 1]));
   ok(row >= 0, 'the maze has a tunnel row');
   const cross = (who, grey) => {
     const s = S.newRound([1600, 0, 0, 0], 0, { standin: [grey, false, false] });
-    s.pellets.fill(0); s.left = 100;
+    s.pellets.fill(0); s.left = 100; s.fruitTimer = 1e9;
     s.ghosts.forEach((g, i) => { g.x = 17.5; g.y = 1.5 + i; }); s.pac.x = 9.5; s.pac.y = 13.5;
     const e = who === 'pac' ? s.pac : s.ghosts[0];
-    Object.assign(e, { x: 0.5, y: row + 0.5, dir: LEFT, want: LEFT });
-    let n = 0, hidden = 0, maxx = 0;
-    while (n < 400) { S.update(s, who === 'pac' ? { pac: LEFT, ghosts: [null, null, null] } : { pac: null, ghosts: [LEFT, null, null] }); n++; if (e.x >= S.W) hidden++; maxx = Math.max(maxx, e.x); if (e.x <= S.W - 1 + 1e-6 && e.x > S.W - 2) break; }
-    return { n, hidden, maxx };
+    Object.assign(e, { x: 1.5, y: row + 0.5, dir: LEFT, want: LEFT, still: false });
+    let n = 0, hidden = 0;
+    while (n < 400) { S.update(s, who === 'pac' ? { pac: LEFT, ghosts: [null, null, null] } : { pac: null, ghosts: [LEFT, null, null] }, F); n++; if (e.x >= S.W) hidden++; if (Math.abs(e.x - (S.W - 1.5)) < 1e-6) break; }
+    return { n, hidden };
   };
   const g = cross('ghost', false), p = cross('pac', false), c = cross('ghost', true);
-  const path = 0.5 + S.CFG.tunnelHidden + 1;      // cells: to the edge, the hidden cell, and across the last cell on the other side (the loop stops at its far side)
-  const want = path * 8 / (0.5 * S.CFG.tunnelSlow) / 2 + S.CFG.tunnelHold * 30;    // 30 Hz ticks: 20 frames a cell and the 30-frame hold (centre to centre it is 70 frames)
-  ok(Math.abs(g.n - want) <= 3 && g.hidden > 0 && g.maxx < S.W + S.CFG.tunnelHidden + 0.01, `a ghost takes ${g.n} ticks from the last cell on one side to the last cell on the other (expected about ${want.toFixed(0)}, the original's 70 frames), ${g.hidden} of them out of sight`);
-  ok(p.n < g.n && Math.abs(p.n - path * 8 / 0.5 / 2) <= 2, `Pac-Man is not slowed or held: ${p.n} ticks`);
-  ok(c.n > g.n, `a grey stand-in is slower still: ${c.n} ticks`);
+  ok(g.n === 70 && g.hidden === 29, `a ghost crosses the tunnel in ${g.n} frames (the original's 70), ${g.hidden} of them out of sight (29)`);
+  ok(p.n === 33 && p.hidden === 0, `Pac-Man crosses in ${p.n} frames (the original's 33), never out of sight`);
+  ok(c.n > g.n, `a grey stand-in is slower still: ${c.n} frames`);
+  {   // the slowed stretch is judged by the cell last left: leaving cell 4 is full speed, leaving cell 3 is slowed (watched)
+    const s = S.newRound([1600, 0, 0, 0], 0); s.fruitTimer = 1e9; const e = s.ghosts[0];
+    Object.assign(e, { x: 4.5, y: row + 0.5, dir: LEFT, want: LEFT, still: false });
+    let n = 0; while (Math.abs(e.x - 2.5) > 1e-6 && n < 100) { S.update(s, { pac: null, ghosts: [LEFT, null, null] }, F); n++; }
+    ok(n === 36, `cell 4 to cell 2 takes ${n} frames (16 at full speed, then 20 slowed: 36)`);
+  }
   const s2 = S.newRound([1600, 0, 0, 0], 0); s2.ghosts[0].x = 10.5; s2.ghosts[0].y = row + 0.5;
   ok(!s2.ghosts.some(gh => S.dist(gh, s2.pac) < S.CFG.catchDist), 'distance still sane away from the tunnel');
 }

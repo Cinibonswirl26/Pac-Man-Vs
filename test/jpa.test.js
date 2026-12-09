@@ -37,5 +37,15 @@ const blob = { slice: (a, b) => ({ arrayBuffer: async () => { const fd = fs.open
     ok(q.length === 13 && Math.abs(q[1] - q[0] - 140 / 12) < 0.01 && Math.abs(q[12] - q[0] - 140) < 0.01, 'light row: thirteen glows end to end over 140, ' + q.length);
     const y0 = e.quads(0, 0, 1)[0].pts[0][1]; e.step(); ok(Math.abs(e.quads(0, 0, 1)[0].pts[0][1] - y0 + 1.4) < 0.01, 'the row rises 1.4 a frame');
     e.runTo(16); ok(e.count === 0, 'gone after 15 frames'); e.runTo(27); ok(e.count === 13, 'the next row 26 frames after the first'); }
+  // a cleared maze's stars: emitter 0, a box over the whole layout, a star picture mirrored into four, white 4 frames in 11,
+  // falling off the picture within about 30 frames (about 10 on it at a time once the opening burst is gone)
+  { const r = P.resources.get(0), b = r.bsp, e = JPA.emitter(r, 5);
+    ok(r.bem.volume === 'cube' && P.textures[r.tdb[b.texIdx]].name === 'pm_kira00' && b.tileS && b.tileT, 'stars: box volume, the star picture mirrored both ways');
+    ok(b.prmAnm && b.prmAnm.length === 11 && b.prmAnm.filter(c => c[0] === 1).length === 4 && b.colorAnmType === 1, 'stars: white 4 frames out of every 11');
+    const on = () => e.quads(0, 0, 1).filter(q => { const x = (q.pts[0][0] + q.pts[2][0]) / 2, y = (q.pts[0][1] + q.pts[2][1]) / 2; return x >= 0 && x <= 608 && y >= 0 && y <= 448; });
+    e.runTo(17); const xs = on().map(q => q.pts[0][0]);
+    ok(xs.length > 40 && Math.min(...xs) < 100 && Math.max(...xs) > 500, 'stars: the opening burst over the whole picture, ' + xs.length);
+    e.runTo(120); const lit = on().filter(q => JPA.tinted({ w: 1, h: 1, rgba: new Uint8Array([255, 255, 255, 255]) }, b, q.clr).rgba[0] > 128).length;
+    ok(lit >= 3 && lit <= 20, 'stars: about 10 lit on the picture at a time, ' + lit); }
   if (fails) process.exit(1); console.log('particles ok');
 })().catch(e => { console.log('FAIL', e.stack); process.exit(1); });

@@ -616,7 +616,9 @@
   // the exchange screen first counts the stolen points across, then asks the new Pac-Man to press Start
   const exchangeDone = () => !snap || !art.screens || !exch || performance.now() >= exchReadyAt();
   const byCatch = s => !!s && s.catcher >= 0 && (s.why === 'caught' || s.why === 'won');
-  const exchTune = () => !!(exch && !exch.final && !exch.leaveT0 && (snap.phase === 'roundover' || snap.phase === 'handoff') && performance.now() >= exchReadyAt());
+  // a cleared maze: the bonus counted on the same screens (the amber picture, then the exchange screen), then on at once
+  const byClear = s => !!s && s.catcher < 0 && s.bonus > 0 && (s.why === 'cleared' || s.why === 'won');
+  const exchTune = () => !!(exch && !exch.final && !exch.clear && !exch.leaveT0 && (snap.phase === 'roundover' || snap.phase === 'handoff') && performance.now() >= exchReadyAt());
   function ready() {
     if (!myHandoff() || !exchangeDone()) return false;
     if (mode === 'online') send({ t: 'ready' }); else if (offline) offline.match.ready(0);
@@ -811,19 +813,21 @@
     };
   }
   const isCaught = () => snap && snap.phase === 'roundover' && byCatch(snap);
+  const isCleared = () => snap && snap.phase === 'roundover' && byClear(snap);
   let hudKey = '', phaseT0 = 0;
   // The exchange screen after a catch (SPEC.md, "Exchange screen"): who gave and took how many points, when it came up
   // (t0, after the catch and the amber picture), and once the new Pac-Man has pressed Start, when (leaveT0) and where each
   // remaining circle goes on the game screen. A catch that wins the game counts the points across and goes to the results.
   let exch = null;
   const FPS = PacMatch.FPS, TRANSITION = PacMatch.COUNTDOWN - PacMatch.READY;   // the start jingle's part of the countdown
+  const CLEAR_TAIL = 28 / FPS;   // a cleared maze's amber picture: black 268 frames after the bonus, the count from 300 (the original's 280 and 313)
   const exchF = now => exch ? (now - exch.t0) / 1000 * FPS : -1;
   const exchReadyAt = () => exch ? exch.t0 + PacMatch.EXCHANGE(exch.steal) * 1000 : Infinity;
   const leaving = now => !!(exch && exch.leaveT0 && snap && snap.phase === 'countdown' && now - exch.leaveT0 < TRANSITION * 1000);
   // Screens drawn from the disc between rounds: the exchange after a catch (through the hand-over, and after Start the
   // circles flying to their places, which only the TV shows) and the final results.
   // Pac-Man's player keeps the handheld through the whole catch (its death, then the still maze), then sees the TV's exchange screen.
-  const discScreen = () => (snap && art.screens && ((((snap.phase === 'roundover' && byCatch(snap)) || (snap.phase === 'handoff' && exch)) && !(snap.me < 0 && snap.phase === 'roundover' && caughtAge() < DEATH.handEnd)) ||
+  const discScreen = () => (snap && art.screens && ((((snap.phase === 'roundover' && (byCatch(snap) || byClear(snap))) || (snap.phase === 'handoff' && exch)) && !(snap.me < 0 && snap.phase === 'roundover' && caughtAge() < DEATH.handEnd)) ||
     snap.phase === 'final' || (snap.me >= 0 && leaving(performance.now())))) ? sharedScreen() : null;
   function onSnap(force) {
     if (!snap) return;
@@ -835,9 +839,12 @@
         if (snap.phase === 'roundover' && byCatch(snap)) {
           const after = snap.scores.slice(), before = after.slice();
           before[snap.pacPlayer] += snap.steal; before[snap.catcher] -= snap.steal;
-          exch = { t0: phaseT0 + PacMatch.CAUGHT * 1000, before, after, loser: snap.pacPlayer, winner: snap.catcher, steal: snap.steal, target: snap.target, standin: standins(), final: snap.why === 'won', ticks: -1 };
-        } else if (snap.phase === 'countdown' && lastPhase === 'handoff' && exch) {
-          // Start was pressed: the remaining circles go to their ghost slots in the coming round
+          exch = { t0: phaseT0 + PacMatch.CAUGHT * 1000, before, after, loser: snap.pacPlayer, winner: snap.catcher, pac: snap.pacPlayer, steal: snap.steal, target: snap.target, standin: standins(), final: snap.why === 'won', ticks: -1 };
+        } else if (snap.phase === 'roundover' && byClear(snap)) {
+          const after = snap.scores.slice(), before = after.slice(); before[snap.pacPlayer] -= snap.bonus;
+          exch = { t0: phaseT0 + PacMatch.CAUGHT * 1000, before, after, loser: -1, winner: snap.pacPlayer, pac: snap.pacPlayer, steal: snap.bonus, target: snap.target, standin: standins(), final: snap.why === 'won', clear: true, ticks: -1 };
+        } else if (snap.phase === 'countdown' && exch && (lastPhase === 'handoff' || (lastPhase === 'roundover' && exch.clear))) {
+          // Start was pressed (or, after a cleared maze, the count is over): the remaining circles go to their ghost slots in the coming round
           exch.leaveT0 = phaseT0; exch.slots = {};
           snap.ghosts.forEach((g, i) => { exch.slots[S.playerOfGhost(snap, i)] = i; });
         } else if (snap.phase !== 'handoff' && snap.phase !== 'countdown') exch = null;
@@ -1179,7 +1186,7 @@
   }
   // The new Pac-Man's view turns to the handheld's next-round maze with "Press START!" when the TV's handheld icon reaches
   // the winner (as the original's handheld does).
-  const exchSt = () => ({ before: exch.before, after: exch.after, loser: exch.loser, winner: exch.winner, pacPlayer: exch.loser, standin: exch.standin });
+  const exchSt = () => ({ before: exch.before, after: exch.after, loser: exch.loser, winner: exch.winner, pacPlayer: exch.pac, standin: exch.standin });
   const handheldAt = () => exch && screenView && !exch.final ? exch.t0 + screenView.exchangeMoments(exchSt()).icon / FPS * 1000 : exchReadyAt();
   // the count on the exchange screen: a tick every 8th frame while the points move (silent in the original; see the sound map)
   function exchangeTicks(now) {
@@ -1192,13 +1199,15 @@
   function drawBetween(scr, now, dt) {
     const w = fitScreen(scr), t = (now - phaseT0) / 1000;
     if (isCaught() && t < PacMatch.CAUGHT) { drawShared(scr, now, dt, { t, total: PacMatch.CAUGHT, seat: snap.catcher }); return; }
+    // a cleared maze's picture runs on into the exchange screen's first frames, going to black (SPEC.md, "Maze cleared")
+    if (isCleared() && t < PacMatch.CAUGHT + CLEAR_TAIL) { drawShared(scr, now, dt, { t, total: PacMatch.CAUGHT + CLEAR_TAIL, seat: snap.pacPlayer, clear: true }); return; }
     try {
       if (snap.phase === 'final') {
         const order = [0, 1, 2, 3].sort((a, b) => snap.scores[b] - snap.scores[a]);
         scr.results({ time: t, scores: snap.scores, winner: snap.winner >= 0 ? snap.winner : order[0], pacPlayer: snap.pacPlayer, standin: standins() }, w);
       } else if (exch) {
         const leave = exch.leaveT0 ? (now - exch.leaveT0) / 1000 * FPS : undefined;
-        scr.exchange({ f: exchF(now), leave, target: exch.target, before: exch.before, after: exch.after, loser: exch.loser, winner: exch.winner, pacPlayer: exch.loser,
+        scr.exchange({ f: exchF(now), leave, target: exch.target, before: exch.before, after: exch.after, loser: exch.loser, winner: exch.winner, pacPlayer: exch.pac,
           standin: exch.standin, final: exch.final, slots: exch.slots, effects: scr.effects || null }, w);
       }
     } catch (e) { console.warn('shared screen', e); screenView.canvas.remove(); screenView = false; }

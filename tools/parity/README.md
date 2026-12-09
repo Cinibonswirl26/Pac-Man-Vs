@@ -43,13 +43,20 @@ cd tools/parity/rig
 
 - `boot.sh <name>` restarts the emulator (headless, on a virtual X display `:99`, software GL) and the rig daemon,
   logs every frame to `$PARITY_WORK/log/<name>.jsonl`, and presses through the menus: START, 4 PLAYERS, 7,000,
-  Original stage, the roulette, then Start on the handheld. With only the first controller connected, players 2-4 are
-  idle players' ghosts that never move, so Pac-Man can be measured alone. The menu waits are frame counts from the
+  Original stage, the roulette, then Start on the handheld. The handheld is Pac-Man; the first controller is a
+  player's ghost (it moves only once pressed), and the other two are idle players' ghosts that never move unless
+  eaten, so Pac-Man can be measured alone or against one ghost. The roulette deals the colours, so which record is
+  which ghost changes from run to run (the replay pairs them by start cell). The menu waits are frame counts from the
   watch's start; the title needs about 1,500 frames.
 - `c.sh` sends commands to the daemon (`rigd.py`) and waits for each: `tap <pad> <button> [frames]`,
   `press`/`release <pad> <button>`, `hold <pad> <D_UP|D_DOWN|D_LEFT|D_RIGHT|none>`, `wait <frames>`, `snap <name>`
   (a PNG of the screen), `ram <name>` (a RAM snapshot), `state`, `log <path>|off`, `quit`. Pads: `pad1`-`pad3`,
   `handheld`. Each result goes to `$PARITY_WORK/rigd.out` with the frame number it happened on.
+- `steer <pad> <record> <x,y,DIR> ...` drives a mover through its turns: it holds DIR once the record (0-3 ghosts,
+  4 Pac-Man) is at least half way into cell (x, y), or standing on it, so the press waits in the queue for that
+  centre; `-,-,DIR` holds at once and `none` lets go. `@pad,record` switches the mover the following waypoints
+  drive, so two movers' turns can be interleaved in time order. `until <record> <x,y>` waits for a record to reach a
+  cell, `untilw <address> <eq|ne> <value>` for a watched word.
 - `route.sh <dirs> <holds>` holds each direction for the given frames (dirs as in the sim: 0 up, 1 right, 2 down,
   3 left). Run it right after `boot.sh`; the first hold must cover the jingle and Ready.
 
@@ -57,6 +64,24 @@ Each log line is one frame: `f` (the frame count since the watch started) and ev
 32-bit value. A frame now and then reads all zeros: skip rows whose records are zero.
 
 ## Comparing with the sim (`sim/`, Node)
+
+```
+cd tools/parity/sim
+node replay.js $PARITY_WORK/log/myrun.jsonl $PARITY_WORK/rigd.out            # every mover, frame by frame
+node replay.js ... --trace 0,300,340                                          # one mover's positions in both
+node tour.js > tour.args       # a route that clears the maze, checked in the sim first; then: c.sh "steer $(cat tour.args)"
+```
+
+`replay.js` reads every hold from `rigd.out`, steps the sim once per emulated frame from the frame before the first
+mover's first step, and reports for each mover the worst position gap, the frame each cell was entered compared
+with the original (in order, until the paths part), the pellets' frames, and the original's freeze and score words
+beside the sim's events. A ghost out of sight in the tunnel counts as level with ours. **Presses reach the game 2
+frames after they are sent from the handheld (they cross the link cable) and 1 frame after from a controller**
+(`--lag`, `--padlag`). `tour.js` plans a route over every pellet that eats the ghosts standing on pellets first (a
+power pellet, then each of them), avoids the cell above the door where eaten ghosts gather and Pac-Man's start
+cell (the fruit's), drives our sim with the same waypoints and prints them only if the sim clears the maze.
+
+The older single-purpose scripts:
 
 ```
 cd tools/parity/sim
@@ -73,8 +98,19 @@ they are sent; holding each leg until Pac-Man stops keeps the press timing from 
 The December 2026 check: the route above gave 64 cells, a worst gap of 0.68 px, every cell entered within one frame
 and both scores 2,290.
 
+## Recorded so far
+
+`catch1` (a ghost driven into Pac-Man), `tunnel1` (both through the tunnel, then a catch), `chain1` (a power pellet
+and three ghosts eaten, the revival), `clear1` (every pellet). Each replays with every mover at a worst gap of
+0.00 px; see `FIDELITY.md` for what each one settled.
+
+`clear2` and `clear3` ran the same clearing route for the screens: `snap` stills every 80 frames from the bonus
+through the exchange screen (`clear2`), then every 6-8 frames through the amber picture and every 9-25 through its
+fade (`clear3`: `wait 2` / `snap` pairs right after the route's last hold; a still's frame is the `snap` line's `f=`
+in `rigd.out`). Find the bonus frame in the log as the jump of 1,600 in Pac-Man's score (0x801A40B8).
+
 ## Not yet scripted
 
-Only the first controller is used, so ghost-side checks (the tunnel's 70 frames, a catch and the steal, eating a
-chain of ghosts) need a second controller driven as a ghost: `pad2`/`pad3` are already piped, connect them by setting
-`SIDevice1`/`SIDevice2 = 6` in the user folder's `Config/Dolphin.ini`.
+Two ghosts driven at once (`pad2`/`pad3` are piped; connect them by setting `SIDevice1`/`SIDevice2 = 6` in the user
+folder's `Config/Dolphin.ini`), a ghost taking the fruit, the grey stand-ins of a two-player game, and the sound and the
+other screens (recorded earlier, not yet against this rig).

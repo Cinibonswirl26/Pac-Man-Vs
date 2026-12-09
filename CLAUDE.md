@@ -28,7 +28,7 @@ node test/sim.test.js          # one test: every test is a plain Node script
 DISC=/path/to/image.ciso npm run test:disc   # disc reader tests (optional)
 node test/j3d.test.js /path/to/image.ciso    # one disc test: the image path is argv[2]
 node test/handheld.test.js /path/to/image    # in neither script: run directly (sound.test.js also takes the image; handoff.test.js none)
-npm run bench                  # CPU skill benchmark (test/ai.bench.js)
+npm run bench                  # CPU skill benchmark (test/ai.bench.js; node test/ai.bench.js 200 for 200 rounds a row)
 npm run build:exe              # Windows host program -> host/dist/PacManVs.exe
 gradle -p android assembleDebug   # Android app -> android/app/build/outputs/apk/debug/app-debug.apk
 ```
@@ -48,6 +48,7 @@ No test framework, linter or page bundler. CI (`.github/workflows/`): `exe.yml` 
 - The page is served as-is; esbuild only packs the exe. The exe and the APK pack only `client/` and `shared/`.
 - Movers stand still until their first input (as in the original), so a test that places one must give it an input or clear `still`.
 - Seed randomness in tests (`S.mulberry(n)`); an unseeded fruit timer has caused flaky failures.
+- The bench's 96-round rows wander by 3-4 points of pellets from run to run: compare levels or rule changes at 200 rounds before calling a difference real. The simulation runs at 30 updates a second in the game and the bench, but the parity replays run at 59.94.
 - Ghosts must never receive Pac-Man's position from the server.
 
 ## Workflow
@@ -55,7 +56,7 @@ No test framework, linter or page bundler. CI (`.github/workflows/`): `exe.yml` 
 - Finish work with the `wrap-up` skill: tests, FIDELITY.md/SPEC.md, a CLAUDE.md check, commit, push.
 - For an independent check of a gameplay, sound, screen or network change, use the `fidelity-reviewer` subagent.
 - The user works on `main` and pushes directly; no pull request unless asked; never force-push.
-- Parity checks: `tools/parity/` (see its README) builds the emulator, runs the original from the user's disc with a per-frame memory watch, and replays the same presses into `sim.js`. Its work folder (logs, RAM snapshots) stays outside the repository. The memory map is in SPEC.md; the results are in FIDELITY.md ("Parity check"). Presses take effect 2 frames after they are sent.
+- Parity checks: `tools/parity/` (see its README) builds the emulator, runs the original from the user's disc with a per-frame memory watch, and replays the same presses into `sim.js`. Its work folder (logs, RAM snapshots) stays outside the repository. The memory map is in SPEC.md; the results are in FIDELITY.md ("Parity check"). The handheld's presses take effect 2 frames after they are sent, a controller's 1; `tools/parity/sim/replay.js` compares every mover frame by frame.
 - `.claude/skills/` also holds a general game-modding toolkit copied from three open-source projects (see `.claude/vendor/README.md`). It is not this project's code. Its command-line tools are fetched by `.claude/hooks/modding-tools.sh`, which is deliberately not registered as a hook: run it by hand when needed.
 
 ## Keeping this file current

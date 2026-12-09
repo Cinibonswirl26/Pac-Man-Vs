@@ -27,7 +27,7 @@ const idle = { pac: null, ghosts: [null, null, null] };
   ok(S.create(bare).maze.arrange.pads.length === 8, 'the overlay survives a bare descriptor');
   const plain = S.newRound([1600, 0, 0, 0], 0), view = S.view(plain, 0);
   ok(!('arr' in view) && !('clones' in view) && !('big' in view) && !('a' in view.pac), 'a plain round shows no arrangement fields');
-  ok(Object.keys(view).join() === 'tick,target,frightLeft,left,eaten,over,why,pacPlayer,gp,scores,rs,me,ev,catcher,steal,winner,sight,boost,fruitUp,fruit,pac,trail,ghosts,pellets', 'the plain view keeps its exact keys');
+  ok(Object.keys(view).join() === 'tick,target,frightLeft,left,eaten,over,why,pacPlayer,gp,scores,rs,me,ev,catcher,steal,bonus,winner,sight,boost,fruitUp,fruit,pac,trail,ghosts,pellets', 'the plain view keeps its exact keys');
   for (let i = 0; i < 60; i++) S.update(plain, idle);
   ok(!plain.fruit || plain.fruit.kind === undefined, 'a plain round never spawns a capsule');
 }
@@ -164,7 +164,7 @@ const give = (s, kind, e) => { spawn(s, kind); put(e, 11, 13, 1); LV.update(s, i
 }
 // 9. Ghosts' capsules
 {
-  let s = LV.newRound([1600, 0, 0, 0], 0); park(s); let g = s.ghosts[0]; put(s.pac, 3, 1, 1); give(s, 'red', g);
+  let s = LV.newRound([1600, 0, 0, 0], 0, { rng: S.mulberry(4) }); park(s); let g = s.ghosts[0]; put(s.pac, 3, 1, 1); give(s, 'red', g);
   ok(s.scores[S.playerOfGhost(s, 0)] === 400 && s.events.includes('capsuleghost') && near(g.dashLeft, S.CFG.capsuleTime, 0.05), 'red: 400 points and a dash timer for the ghost');
   put(g, 3, 13, 1); let x0 = g.x; run(s, 30, { pac: null, ghosts: [1, null, null] }); ok(near(g.x - x0, S.CFG.ghostSpeed, 0.3) && !g.dash, 'the ghost walks at its usual speed until the button is pressed');
   const press = { pac: null, ghosts: [1, null, null], act: [true, false, false] };
@@ -173,6 +173,7 @@ const give = (s, kind, e) => { spawn(s, kind); put(e, 11, 13, 1); LV.update(s, i
   g.dash = 0; LV.update(s, press); ok(!g.dash, 'pressing again during the cooldown does nothing');
   run(s, Math.ceil(S.CFG.dashCool / S.CFG.tick) + 1, { pac: null, ghosts: [3, null, null] }); ok(g.dashCool === 0 && !g.dash, 'the cooldown runs out');
   put(g, 11, 13, 3); LV.update(s, { pac: null, ghosts: [3, null, null], act: [true, false, false] }); ok(near(g.dash, S.CFG.dashMult, 0.1) && g.dir === 3, 'then the button fires another one, the new way it faces');
+  s.fruitTimer = 1e9;   // no capsule may turn up on the fruit cell the ghost is put on next (a red one would start a new timer)
   run(s, 300); put(g, 11, 13, 1); LV.update(s, press);   // off the arrows: only the capsule could fire it
   ok(g.dashLeft === 0 && !g.dash, 'after 10 s the button does nothing');
   s = LV.newRound([1600, 0, 0, 0], 0); park(s); g = s.ghosts[0]; put(s.pac, 3, 1, 1); give(s, 'cyan', g);
@@ -204,7 +205,7 @@ const give = (s, kind, e) => { spawn(s, kind); put(e, 11, 13, 1); LV.update(s, i
     put(e.pac, 5, 13, 1); e.pac.bigSlow = S.CFG.bigSlowTime; const x0 = e.pac.x; run(e, 12, { pac: 1, ghosts: [null, null, null] }); const slowV = e.pac.x - x0;
     put(e.pac, 5, 13, 1); e.pac.bigSlow = 0; const y0 = e.pac.x; run(e, 12, { pac: 1, ghosts: [null, null, null] }); const fullV = e.pac.x - y0;
     ok(near(slowV / fullV, S.CFG.bigSlowSpeed, 0.05) && slowV > 0, `a big pellet slows Pac-Man to ${S.CFG.bigSlowSpeed} of his speed, not a stop (${(slowV / fullV).toFixed(2)})`); }
-  { const e = LV.newRound([1600, 0, 0, 0], 0); park(e); put(e.pac, 5, 13, 1); e.pellets.fill(0); e.left = 1; e.big[13 * 23 + 6] = 1; put(e.pac, 6, 13, 1); LV.update(e, idle);
+  { const e = LV.newRound([1600, 0, 0, 0], 0); park(e); put(e.pac, 5, 13, 1); e.pellets.fill(0); e.left = 1; e.big[13 * 23 + 6] = 1; put(e.pac, 6, 13, 1); LV.update(e, idle); LV.update(e, idle);
     ok(e.over && e.overReason === 'cleared' || e.overReason === 'won', 'eating the last dot, a big one, clears the maze'); }
   ok(LV.view(s, 0).big.length === nb - 1, 'the view lists the big pellets');
   s = LV.newRound([1600, 0, 0, 0], 0); park(s); g = s.ghosts[0]; put(s.pac, 3, 1, 1); give(s, 'gold', g);

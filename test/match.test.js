@@ -97,4 +97,15 @@ for (const seed of [3, 7, 11]) {
     ok(m2.pac === o2 && m2.sim.ghosts[m2.Sim.ghostIndexOf(m2.sim, 2)].grey, 'grey again after a catch too');
   }
 }
+// A cleared maze: the bonus counted on the exchange screen, then the next round at once with the same Pac-Man (watched live)
+{
+  const m = new Match(() => true, 7, {}); m.start();
+  while (m.phase !== 'play') m.tick([null, null, null, null]);
+  const s = m.sim, pac = m.pac, F = 1 / 59.94; s.pellets.fill(0); s.big && s.big.fill(0);
+  const k = m.Sim.ROWS.join('').indexOf('.'); s.pellets[k] = 1; s.left = 1; s.pac.x = (k % m.Sim.W) + 0.5; s.pac.y = Math.floor(k / m.Sim.W) + 0.5;
+  m.tick([null, null, null, null], F); m.tick([null, null, null, null], F);
+  ok(m.phase === 'roundover' && s.bonus === 1600, 'the bonus a frame after the last pellet ends the round');
+  let n = 0; while (m.phase === 'roundover' && n < 2000) { m.tick([null, null, null, null], F); n++; }
+  ok(m.phase === 'countdown' && m.pac === pac && Math.abs(n - (240 + 60 + 160 + 64)) <= 1, `then 240 frames, the count's 284 and straight on to the next round's jingle with the same Pac-Man (${n} frames, ${m.phase})`);
+}
 console.log(fails ? fails + ' FAILED' : 'match flow ok'); process.exit(fails ? 1 : 0);
